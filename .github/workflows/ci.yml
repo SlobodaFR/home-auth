@@ -31,9 +31,8 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      - name: Type-check frontend
-        run: npx tsc -b --noEmit
-        working-directory: frontend
+      - name: Typecheck
+        run: npm run typecheck
 
       - name: Run tests
         run: npm test

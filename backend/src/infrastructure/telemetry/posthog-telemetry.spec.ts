@@ -31,6 +31,10 @@ class FakeClient implements PostHogClient {
 }
 
 describe('PostHogTelemetry', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it('is disabled without POSTHOG_API_KEY: no client is created', () => {
     const factory =
       vi.fn<(apiKey: string, options: unknown) => PostHogClient>();
@@ -141,14 +145,26 @@ describe('PostHogTelemetry', () => {
     const client = new FakeClient();
     const telemetry = new PostHogTelemetry(client, SECRET);
 
-    telemetry.capture({ name: 'http_request', properties: { route: '/x' } });
-    telemetry.capture({ name: 'runtime_health', properties: { elu: 0.1 } });
+    telemetry.capture({
+      name: 'http_request',
+      properties: { route: '/x', method: 'GET', status: 200, duration_ms: 1 },
+    });
+    telemetry.capture({
+      name: 'runtime_health',
+      properties: {
+        lag_p50_ms: 1,
+        lag_p99_ms: 2,
+        lag_max_ms: 3,
+        elu: 0.1,
+        heap_used_mb: 50,
+        rss_mb: 100,
+      },
+    });
 
     expect(client.captured.map((c) => c.properties['version'])).toEqual([
       '2.5.1',
       '2.5.1',
     ]);
-    vi.unstubAllEnvs();
   });
 
   it('trims APP_VERSION and falls back to dev like GET /version', () => {
@@ -170,7 +186,6 @@ describe('PostHogTelemetry', () => {
       '2.5.1',
       'dev',
     ]);
-    vi.unstubAllEnvs();
   });
 
   it('never throws into the caller', () => {
