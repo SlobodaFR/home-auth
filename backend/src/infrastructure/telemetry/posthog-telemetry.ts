@@ -3,6 +3,7 @@ import { Logger, OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PostHog } from 'posthog-node';
 import { pseudonymize } from '../../domain/shared/pseudonymize';
+import { buildInfo } from '../observability/build-info';
 import {
   sanitizeTelemetryProperties,
   Telemetry,
@@ -87,7 +88,7 @@ export class PostHogTelemetry
           // The PostHog project may be shared by several home services.
           service: 'home-auth',
           // Release version baked into the image (APP_VERSION, 'dev' outside CI), on every event.
-          version: process.env['APP_VERSION'] || 'dev',
+          version: buildInfo().version,
           // Belt and braces only: the enforceable control is the project setting "Discard client IP data".
           $ip: null,
           ...(userId ? {} : { $process_person_profile: false }),

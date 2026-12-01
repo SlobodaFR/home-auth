@@ -151,6 +151,28 @@ describe('PostHogTelemetry', () => {
     vi.unstubAllEnvs();
   });
 
+  it('trims APP_VERSION and falls back to dev like GET /version', () => {
+    const client = new FakeClient();
+    const telemetry = new PostHogTelemetry(client, SECRET);
+
+    vi.stubEnv('APP_VERSION', ' 2.5.1 ');
+    telemetry.capture({
+      name: 'http_request',
+      properties: { route: '/x', method: 'GET', status: 200, duration_ms: 1 },
+    });
+    vi.stubEnv('APP_VERSION', '  ');
+    telemetry.capture({
+      name: 'http_request',
+      properties: { route: '/x', method: 'GET', status: 200, duration_ms: 1 },
+    });
+
+    expect(client.captured.map((c) => c.properties['version'])).toEqual([
+      '2.5.1',
+      'dev',
+    ]);
+    vi.unstubAllEnvs();
+  });
+
   it('never throws into the caller', () => {
     const client = new FakeClient();
     client.failing = true;
