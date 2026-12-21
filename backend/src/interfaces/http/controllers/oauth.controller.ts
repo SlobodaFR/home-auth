@@ -4,6 +4,8 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  Header,
+  HttpCode,
   NotFoundException,
   Post,
   Query,
@@ -26,6 +28,7 @@ import {
   ExchangeCodeUseCase,
   TokenPair,
 } from '../../../application/auth/exchange-code.use-case';
+import { ListClientMembersUseCase } from '../../../application/auth/list-client-members.use-case';
 import { LookupUserByEmailUseCase } from '../../../application/auth/lookup-user-by-email.use-case';
 import { RefreshTokenUseCase } from '../../../application/auth/refresh-token.use-case';
 import { ResolveSessionUseCase } from '../../../application/auth/resolve-session.use-case';
@@ -35,6 +38,7 @@ import {
 } from '../../../application/profile/get-user-info.use-case';
 import { Telemetry } from '../../../domain/shared/telemetry';
 import { AuthorizeQueryDto } from '../dto/authorize-query.dto';
+import { ListClientMembersDto } from '../dto/list-client-members.dto';
 import { LookupUserByEmailDto } from '../dto/lookup-user-by-email.dto';
 import { TokenRequestDto } from '../dto/token-request.dto';
 import {
@@ -43,6 +47,7 @@ import {
 } from '../guards/access-token.guard';
 import { SESSION_SECURITY_SCHEME, sessionCookieName } from '../session-cookie';
 import { TokenPairDto } from '../presenters/token-pair.dto';
+import { ClientMembersDto } from '../presenters/client-members.dto';
 import { UserInfoDto } from '../presenters/user-info.dto';
 import { UserLookupDto } from '../presenters/user-lookup.dto';
 
@@ -55,6 +60,7 @@ export class OAuthController {
     private readonly refreshTokenUseCase: RefreshTokenUseCase,
     private readonly getUserInfo: GetUserInfoUseCase,
     private readonly lookupUserByEmailUseCase: LookupUserByEmailUseCase,
+    private readonly listClientMembersUseCase: ListClientMembersUseCase,
     private readonly resolveSession: ResolveSessionUseCase,
     private readonly config: ConfigService,
     private readonly telemetry: Telemetry,
@@ -211,5 +217,25 @@ export class OAuthController {
       throw new NotFoundException(`No User with email ${dto.email}`);
     }
     return user;
+  }
+
+  @Post('clients/members')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary: 'List the users who currently have access to the calling client',
+    description:
+      "Service-to-service: authenticated by client_id/client_secret in the body, same as /token. Only the caller's own members are returned. Used by services to reconcile after a lost access_revoked webhook.",
+  })
+  @ApiResponse({ status: 200, type: ClientMembersDto })
+  @ApiResponse({ status: 401, description: 'Invalid client credentials' })
+  async clientMembers(
+    @Body() dto: ListClientMembersDto,
+  ): Promise<ClientMembersDto> {
+    const userIds = await this.listClientMembersUseCase.execute({
+      clientId: dto.client_id,
+      clientSecret: dto.client_secret,
+    });
+    return { userIds };
   }
 }

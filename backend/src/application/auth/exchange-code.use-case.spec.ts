@@ -1,3 +1,4 @@
+import { UnauthorizedException } from '@nestjs/common';
 import { AuthorizationCode } from '../../domain/auth/authorization-code';
 import { RefreshToken } from '../../domain/auth/refresh-token';
 import { RefreshTokenRepository } from '../../domain/auth/refresh-token.repository';
@@ -10,10 +11,12 @@ import {
   FakeTelemetry,
   FakeTokenService,
   InMemoryAuthorizationCodeRepository,
+  InMemoryClientAccessRepository,
   InMemoryClientRepository,
   InMemoryRefreshTokenRepository,
   InMemoryUserRepository,
 } from '../test/in-memory-repositories';
+import { ClientAccess } from '../../domain/client-access/client-access';
 import { ExchangeCodeUseCase } from './exchange-code.use-case';
 
 const REDIRECT_URI = 'https://budget.example.com/auth/callback';
@@ -30,6 +33,7 @@ describe('ExchangeCodeUseCase', () => {
     const tokenService = new FakeTokenService();
     const telemetry = new FakeTelemetry();
     const featureFlags = new FakeFeatureFlags();
+    const clientAccessRepository = new InMemoryClientAccessRepository();
     const useCase = new ExchangeCodeUseCase(
       clientRepository,
       authorizationCodeRepository,
@@ -38,9 +42,11 @@ describe('ExchangeCodeUseCase', () => {
       tokenService,
       telemetry,
       featureFlags,
+      clientAccessRepository,
     );
     return {
       useCase,
+      clientAccessRepository,
       telemetry,
       featureFlags,
       clientRepository,
@@ -63,6 +69,9 @@ describe('ExchangeCodeUseCase', () => {
         logoutWebhookUrl: null,
         createdAt: new Date(),
       }),
+    );
+    await deps.clientAccessRepository.grant(
+      ClientAccess.create({ userId: 'user-1', clientId: 'budget' }),
     );
     await deps.userRepository.save(
       User.create({
@@ -133,6 +142,26 @@ describe('ExchangeCodeUseCase', () => {
       hashToken(result.refreshToken),
     );
     expect(stored?.userId).toBe('user-1');
+  });
+
+  it('refuses a code once access is withdrawn, without redeeming it', async () => {
+    const deps = createUseCase();
+    await seed(deps);
+    await deps.clientAccessRepository.revoke('user-1', 'budget');
+
+    await expect(
+      deps.useCase.execute({
+        code: RAW_CODE,
+        clientId: 'budget',
+        clientSecret: RAW_SECRET,
+        redirectUri: REDIRECT_URI,
+      }),
+    ).rejects.toThrow(UnauthorizedException);
+
+    const stored = await deps.authorizationCodeRepository.findByCodeHash(
+      hashToken(RAW_CODE),
+    );
+    expect(stored?.used).toBe(false);
   });
 
   it('starts a refresh token family named after the code hash', async () => {

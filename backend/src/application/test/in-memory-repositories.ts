@@ -298,6 +298,17 @@ export class InMemoryRefreshTokenRepository extends RefreshTokenRepository {
     }
   }
 
+  async deleteAllForUserAndClient(
+    userId: string,
+    clientId: string,
+  ): Promise<void> {
+    for (const token of this.tokens.values()) {
+      if (token.userId === userId && token.clientId === clientId) {
+        this.tokens.delete(token.id);
+      }
+    }
+  }
+
   async deleteExpiredBefore(date: Date): Promise<number> {
     let deleted = 0;
     for (const [key, token] of this.tokens) {

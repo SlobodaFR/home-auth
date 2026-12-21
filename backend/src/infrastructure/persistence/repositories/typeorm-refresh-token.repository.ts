@@ -74,6 +74,13 @@ export class TypeOrmRefreshTokenRepository extends RefreshTokenRepository {
     await this.repository.delete({ userId });
   }
 
+  async deleteAllForUserAndClient(
+    userId: string,
+    clientId: string,
+  ): Promise<void> {
+    await this.repository.delete({ userId, clientId });
+  }
+
   async deleteExpiredBefore(date: Date): Promise<number> {
     const result = await this.repository.delete({ expiresAt: LessThan(date) });
     return result.affected ?? 0;

@@ -12,6 +12,7 @@ import {
   ACCESS_TOKEN_TTL,
   TokenService,
 } from '../../domain/auth/token.service';
+import { ClientAccessRepository } from '../../domain/client-access/client-access.repository';
 import { ClientRepository } from '../../domain/client/client.repository';
 import { hashToken, verifySecret } from '../../domain/shared/hash';
 import { FeatureFlags } from '../../domain/shared/feature-flags';
@@ -45,6 +46,7 @@ export class ExchangeCodeUseCase {
     private readonly tokenService: TokenService,
     private readonly telemetry: Telemetry,
     private readonly featureFlags: FeatureFlags,
+    private readonly clientAccessRepository: ClientAccessRepository,
   ) {}
 
   /**
@@ -94,6 +96,16 @@ export class ExchangeCodeUseCase {
 
     // PKCE before redeeming: a request without the right verifier must not burn the code.
     if (!authorizationCode.matchesVerifier(input.codeVerifier)) {
+      throw new UnauthorizedException('Invalid authorization code');
+    }
+
+    // Access withdrawn since /authorize (code TTL 60 s): refused before the code is consumed.
+    if (
+      !(await this.clientAccessRepository.exists(
+        authorizationCode.userId,
+        client.id,
+      ))
+    ) {
       throw new UnauthorizedException('Invalid authorization code');
     }
 
