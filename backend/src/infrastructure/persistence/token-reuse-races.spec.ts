@@ -7,10 +7,12 @@ import {
   FakeFeatureFlags,
   FakeTelemetry,
   FakeTokenService,
+  InMemoryClientAccessRepository,
 } from '../../application/test/in-memory-repositories';
 import { AuthorizationCode } from '../../domain/auth/authorization-code';
 import { RefreshToken } from '../../domain/auth/refresh-token';
 import { RefreshTokenRepository } from '../../domain/auth/refresh-token.repository';
+import { ClientAccess } from '../../domain/client-access/client-access';
 import { Client } from '../../domain/client/client';
 import { hashSecret, hashToken } from '../../domain/shared/hash';
 import { User } from '../../domain/user/user';
@@ -83,6 +85,10 @@ async function setup() {
   const telemetry = new FakeTelemetry();
   const featureFlags = new FakeFeatureFlags();
   const tokenService = new FakeTokenService();
+  const access = new InMemoryClientAccessRepository();
+  await access.grant(
+    ClientAccess.create({ userId: 'user-1', clientId: 'budget' }),
+  );
 
   await clients.save(
     Client.create({
@@ -113,6 +119,7 @@ async function setup() {
     tokenService,
     telemetry,
     featureFlags,
+    access,
   );
   const refresh = new RefreshTokenUseCase(
     clients,
@@ -121,6 +128,7 @@ async function setup() {
     tokenService,
     telemetry,
     featureFlags,
+    access,
   );
 
   /** Every save waits for the gate to open, with the row not yet inserted. */

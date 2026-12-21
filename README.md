@@ -307,9 +307,31 @@ X-Auth-Webhook-Signature: v1=<hex>[,v1=<hex>]
 {"userId":"<id utilisateur>"}
 ```
 
-Le corps est exactement `JSON.stringify({ userId })`. Les applications clientes doivent exposer ce
+Le corps est exactement `JSON.stringify({ userId })` (ou, pour un retrait d'accès, `JSON.stringify({ userId, event })`, voir plus bas). Les applications clientes doivent exposer ce
 endpoint et invalider leurs propres sessions/cookies pour cet utilisateur. Un échec ou un timeout du
 webhook n'empêche pas la déconnexion côté auth-service.
+
+### Événement `access_revoked`
+
+Quand un administrateur retire un membre d'un client (`DELETE /admin/clients/:id/access/:userId`), les
+refresh tokens de ce membre pour CE client sont supprimés, puis le webhook du seul client concerné
+reçoit (même signature, best-effort, sans retry) :
+
+```json
+{ "userId": "<id utilisateur>", "event": "access_revoked" }
+```
+
+`event` est un ajout additif : **absent ou de valeur inconnue = déconnexion** (comportement historique,
+toujours correct pour un membre retiré). Seule valeur définie : `access_revoked`. L'événement est
+renvoyé à chaque `DELETE` (idempotent) : un administrateur peut rejouer le retrait si le webhook a été
+perdu. Aucun événement n'est émis à l'ajout d'un membre ni à la suppression d'un client.
+
+`POST /clients/members` (service à service, `{ "client_id", "client_secret" }` dans le corps, comme
+`/token`) répond `200 { "userIds": ["..."] }` : les membres actuels du client appelant (jamais ceux des
+autres), `Cache-Control: no-store`, `401` si les identifiants sont invalides. Les services s'en servent
+pour se réconcilier (au démarrage puis toutes les 15 min) quand un webhook a été perdu. Un membre
+ré-ajouté n'est donc vu qu'au prochain passage (≤ 15 min). `/token` (code et refresh) refuse désormais
+un utilisateur qui n'a plus accès au client (401, sans consommer le code ni le jeton).
 
 ### Signature (contrat PC7)
 

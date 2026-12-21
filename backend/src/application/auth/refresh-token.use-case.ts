@@ -10,6 +10,7 @@ import {
   ACCESS_TOKEN_TTL,
   TokenService,
 } from '../../domain/auth/token.service';
+import { ClientAccessRepository } from '../../domain/client-access/client-access.repository';
 import { ClientRepository } from '../../domain/client/client.repository';
 import { hashToken, verifySecret } from '../../domain/shared/hash';
 import { FeatureFlags } from '../../domain/shared/feature-flags';
@@ -37,6 +38,7 @@ export class RefreshTokenUseCase {
     private readonly tokenService: TokenService,
     private readonly telemetry: Telemetry,
     private readonly featureFlags: FeatureFlags,
+    private readonly clientAccessRepository: ClientAccessRepository,
   ) {}
 
   private reportReuse(
@@ -93,6 +95,13 @@ export class RefreshTokenUseCase {
     if (existing.rotatedAt === null && existing.isExpired(now)) {
       await this.refreshTokenRepository.deleteById(existing.id);
       throw new UnauthorizedException('Refresh token expired');
+    }
+
+    // Access withdrawn: refused before any rotation, the presented token is not consumed.
+    if (
+      !(await this.clientAccessRepository.exists(existing.userId, client.id))
+    ) {
+      throw new UnauthorizedException('Invalid refresh token');
     }
 
     const user = await this.userRepository.findById(existing.userId);

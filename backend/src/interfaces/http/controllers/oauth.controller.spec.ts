@@ -25,6 +25,7 @@ function createController(options: {
     {} as never,
     {} as never,
     {} as never,
+    {} as never,
     {
       execute: (token: string | undefined) =>
         Promise.resolve(

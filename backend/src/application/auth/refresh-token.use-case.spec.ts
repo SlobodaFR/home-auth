@@ -1,3 +1,4 @@
+import { UnauthorizedException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { RefreshToken } from '../../domain/auth/refresh-token';
 import { RefreshTokenRepository } from '../../domain/auth/refresh-token.repository';
@@ -9,10 +10,12 @@ import {
   FakeFeatureFlags,
   FakeTelemetry,
   FakeTokenService,
+  InMemoryClientAccessRepository,
   InMemoryClientRepository,
   InMemoryRefreshTokenRepository,
   InMemoryUserRepository,
 } from '../test/in-memory-repositories';
+import { ClientAccess } from '../../domain/client-access/client-access';
 import { RefreshTokenUseCase } from './refresh-token.use-case';
 
 const RAW_SECRET = 's3cret';
@@ -27,6 +30,7 @@ describe('RefreshTokenUseCase', () => {
     const tokenService = new FakeTokenService();
     const telemetry = new FakeTelemetry();
     const featureFlags = new FakeFeatureFlags();
+    const clientAccessRepository = new InMemoryClientAccessRepository();
     const useCase = new RefreshTokenUseCase(
       clientRepository,
       refreshTokenRepository,
@@ -34,9 +38,11 @@ describe('RefreshTokenUseCase', () => {
       tokenService,
       telemetry,
       featureFlags,
+      clientAccessRepository,
     );
     return {
       useCase,
+      clientAccessRepository,
       telemetry,
       featureFlags,
       clientRepository,
@@ -58,6 +64,9 @@ describe('RefreshTokenUseCase', () => {
         logoutWebhookUrl: null,
         createdAt: new Date(),
       }),
+    );
+    await deps.clientAccessRepository.grant(
+      ClientAccess.create({ userId: 'user-1', clientId: 'budget' }),
     );
     await deps.userRepository.save(
       User.create({
@@ -155,6 +164,25 @@ describe('RefreshTokenUseCase', () => {
       hashToken(result.refreshToken),
     );
     expect(rotated?.familyId).toBe(FAMILY_ID);
+  });
+
+  it('refuses once access is withdrawn, without consuming the presented token', async () => {
+    const deps = createUseCase();
+    await seed(deps);
+    await deps.clientAccessRepository.revoke('user-1', 'budget');
+
+    await expect(
+      deps.useCase.execute({
+        refreshToken: RAW_REFRESH_TOKEN,
+        clientId: 'budget',
+        clientSecret: RAW_SECRET,
+      }),
+    ).rejects.toThrow(UnauthorizedException);
+
+    const stored = await deps.refreshTokenRepository.findByTokenHash(
+      hashToken(RAW_REFRESH_TOKEN),
+    );
+    expect(stored?.rotatedAt).toBeNull();
   });
 
   it('rejects an invalid client secret', async () => {

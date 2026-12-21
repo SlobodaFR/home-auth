@@ -1,8 +1,12 @@
+import { RefreshToken } from '../../domain/auth/refresh-token';
 import { Client } from '../../domain/client/client';
+import { ClientAccess } from '../../domain/client-access/client-access';
 import { User } from '../../domain/user/user';
 import {
   InMemoryClientAccessRepository,
+  FakeWebhookNotifier,
   InMemoryClientRepository,
+  InMemoryRefreshTokenRepository,
   InMemoryUserRepository,
 } from '../test/in-memory-repositories';
 import {
@@ -16,7 +20,24 @@ describe('manage client access use-cases', () => {
     const clientRepository = new InMemoryClientRepository();
     const userRepository = new InMemoryUserRepository();
     const clientAccessRepository = new InMemoryClientAccessRepository();
-    return { clientRepository, userRepository, clientAccessRepository };
+    const refreshTokenRepository = new InMemoryRefreshTokenRepository();
+    const webhookNotifier = new FakeWebhookNotifier();
+    return {
+      clientRepository,
+      userRepository,
+      clientAccessRepository,
+      refreshTokenRepository,
+      webhookNotifier,
+    };
+  }
+
+  function newRevoke(deps: ReturnType<typeof createDeps>) {
+    return new RevokeClientAccessUseCase(
+      deps.clientRepository,
+      deps.clientAccessRepository,
+      deps.refreshTokenRepository,
+      deps.webhookNotifier,
+    );
   }
 
   async function seed(deps: ReturnType<typeof createDeps>) {
@@ -54,7 +75,7 @@ describe('manage client access use-cases', () => {
       deps.clientRepository,
       deps.clientAccessRepository,
     );
-    const revoke = new RevokeClientAccessUseCase(deps.clientAccessRepository);
+    const revoke = newRevoke(deps);
 
     await grant.execute('budget', 'user-1');
     expect(await list.execute('budget')).toEqual(['user-1']);
@@ -101,5 +122,114 @@ describe('manage client access use-cases', () => {
     await expect(list.execute('unknown')).rejects.toThrow(
       'Client unknown not found',
     );
+  });
+
+  describe('revoking access', () => {
+    async function seedClients(deps: ReturnType<typeof createDeps>) {
+      await seed(deps);
+      for (const [id, webhook] of [
+        ['budget', 'https://budget.example.com/hook'],
+        ['memory', 'https://memory.example.com/hook'],
+        ['silent', null],
+      ] as const) {
+        await deps.clientRepository.save(
+          Client.create({
+            id,
+            name: id,
+            clientSecretHash: 'hash',
+            redirectUris: [`https://${id}.example.com/cb`],
+            logoutWebhookUrl: webhook,
+            webhookSecret: 'whsec',
+            createdAt: new Date(),
+          }),
+        );
+        await deps.clientAccessRepository.grant(
+          ClientAccess.create({ userId: 'user-1', clientId: id }),
+        );
+        await deps.refreshTokenRepository.save(
+          RefreshToken.issue({
+            id: `rt-${id}`,
+            tokenHash: `hash-${id}`,
+            userId: 'user-1',
+            clientId: id,
+            createdAt: new Date(),
+            familyId: `fam-${id}`,
+          }),
+        );
+      }
+    }
+
+    it('notifies only the concerned client, signed, with the exact payload', async () => {
+      const deps = createDeps();
+      await seedClients(deps);
+
+      await newRevoke(deps).execute('memory', 'user-1');
+
+      expect(deps.webhookNotifier.calls).toEqual([
+        {
+          url: 'https://memory.example.com/hook',
+          payload: { userId: 'user-1', event: 'access_revoked' },
+          secrets: ['whsec'],
+        },
+      ]);
+    });
+
+    it('deletes the refresh tokens of that client only', async () => {
+      const deps = createDeps();
+      await seedClients(deps);
+
+      await newRevoke(deps).execute('memory', 'user-1');
+
+      const left = await deps.refreshTokenRepository.findAllForUser('user-1');
+      expect(left.map((t) => t.clientId).sort()).toEqual(['budget', 'silent']);
+      expect(await deps.clientAccessRepository.exists('user-1', 'memory')).toBe(
+        false,
+      );
+      expect(await deps.clientAccessRepository.exists('user-1', 'budget')).toBe(
+        true,
+      );
+    });
+
+    it('sends nothing for a client without webhook url', async () => {
+      const deps = createDeps();
+      await seedClients(deps);
+
+      await newRevoke(deps).execute('silent', 'user-1');
+
+      expect(deps.webhookNotifier.calls).toEqual([]);
+    });
+
+    it('is replayable: notifies again even if the grant is already gone', async () => {
+      const deps = createDeps();
+      await seedClients(deps);
+      const revoke = newRevoke(deps);
+
+      await revoke.execute('memory', 'user-1');
+      await revoke.execute('memory', 'user-1');
+
+      expect(deps.webhookNotifier.calls).toHaveLength(2);
+    });
+
+    it('does not fail nor wait when the webhook delivery fails', async () => {
+      const deps = createDeps();
+      await seedClients(deps);
+      vi.spyOn(deps.webhookNotifier, 'notify').mockRejectedValue(
+        new Error('down'),
+      );
+
+      await expect(
+        newRevoke(deps).execute('memory', 'user-1'),
+      ).resolves.toBeUndefined();
+      expect(await deps.clientAccessRepository.exists('user-1', 'memory')).toBe(
+        false,
+      );
+    });
+
+    it('rejects an unknown client', async () => {
+      const deps = createDeps();
+      await expect(newRevoke(deps).execute('nope', 'user-1')).rejects.toThrow(
+        'Client nope not found',
+      );
+    });
   });
 });

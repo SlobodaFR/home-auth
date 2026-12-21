@@ -6,6 +6,7 @@ import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { AuthorizeUseCase } from '../../application/auth/authorize.use-case';
 import { ExchangeCodeUseCase } from '../../application/auth/exchange-code.use-case';
+import { ListClientMembersUseCase } from '../../application/auth/list-client-members.use-case';
 import { LookupUserByEmailUseCase } from '../../application/auth/lookup-user-by-email.use-case';
 import { ResolveSessionUseCase } from '../../application/auth/resolve-session.use-case';
 import { RefreshTokenUseCase } from '../../application/auth/refresh-token.use-case';
@@ -32,6 +33,7 @@ describe('OAuth state and PKCE (HTTP)', () => {
     tokenType: 'Bearer',
     expiresIn: 900,
   });
+  const members = vi.fn<ListClientMembersUseCase['execute']>();
   let signedIn = true;
 
   beforeEach(async () => {
@@ -46,6 +48,7 @@ describe('OAuth state and PKCE (HTTP)', () => {
         { provide: RefreshTokenUseCase, useValue: {} },
         { provide: GetUserInfoUseCase, useValue: {} },
         { provide: LookupUserByEmailUseCase, useValue: {} },
+        { provide: ListClientMembersUseCase, useValue: { execute: members } },
         {
           provide: ResolveSessionUseCase,
           useValue: {
@@ -76,6 +79,29 @@ describe('OAuth state and PKCE (HTTP)', () => {
 
   afterEach(async () => {
     await app.close();
+  });
+
+  it('POST /clients/members returns the member ids, never cached', async () => {
+    members.mockResolvedValue(['u1', 'u2']);
+
+    const response = await request(app.getHttpServer())
+      .post('/clients/members')
+      .send({ client_id: 'memory', client_secret: 's3cret' })
+      .expect(200);
+
+    expect(response.body).toEqual({ userIds: ['u1', 'u2'] });
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(members).toHaveBeenCalledWith({
+      clientId: 'memory',
+      clientSecret: 's3cret',
+    });
+  });
+
+  it('POST /clients/members rejects a body without credentials', async () => {
+    await request(app.getHttpServer())
+      .post('/clients/members')
+      .send({ client_id: 'memory' })
+      .expect(400);
   });
 
   const authorizeRequest = (
