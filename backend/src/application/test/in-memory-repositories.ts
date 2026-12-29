@@ -22,6 +22,18 @@ import { Client } from '../../domain/client/client';
 import { ClientRepository } from '../../domain/client/client.repository';
 import { ClientAccess } from '../../domain/client-access/client-access';
 import { ClientAccessRepository } from '../../domain/client-access/client-access.repository';
+import { Family } from '../../domain/family/family';
+import { FamilyInvitation } from '../../domain/family/family-invitation';
+import {
+  AcceptOutcome,
+  FamilyInvitationRepository,
+} from '../../domain/family/family-invitation.repository';
+import { FamilyMember } from '../../domain/family/family-member';
+import {
+  ClientAttachment,
+  FamilyRepository,
+} from '../../domain/family/family.repository';
+import { AssignableRole } from '../../domain/family/family-role';
 import {
   AvatarStorage,
   StoredAvatar,
@@ -493,5 +505,276 @@ export class FakeTelemetry extends Telemetry {
 
   names(): string[] {
     return this.captured.map(({ event }) => event.name);
+  }
+}
+
+export class InMemoryFamilyRepository extends FamilyRepository {
+  readonly families = new Map<string, Family>();
+  readonly members: FamilyMember[] = [];
+  readonly attachments: ClientAttachment[] = [];
+
+  async createWithOwner(family: Family, ownerUserId: string): Promise<boolean> {
+    if (this.members.some((member) => member.userId === ownerUserId)) {
+      return false;
+    }
+    this.families.set(family.id, family);
+    this.members.push(
+      FamilyMember.create({
+        familyId: family.id,
+        userId: ownerUserId,
+        role: 'owner',
+      }),
+    );
+    return true;
+  }
+
+  async findById(id: string): Promise<Family | null> {
+    return this.families.get(id) ?? null;
+  }
+
+  async findAll(): Promise<Family[]> {
+    return [...this.families.values()];
+  }
+
+  async save(family: Family): Promise<void> {
+    this.families.set(family.id, family);
+  }
+
+  async delete(id: string): Promise<void> {
+    this.families.delete(id);
+    this.removeWhere((member) => member.familyId === id);
+    for (let i = this.attachments.length - 1; i >= 0; i--) {
+      if (this.attachments[i].familyId === id) {
+        this.attachments.splice(i, 1);
+      }
+    }
+  }
+
+  async findMembership(userId: string): Promise<FamilyMember | null> {
+    return this.members.find((member) => member.userId === userId) ?? null;
+  }
+
+  async findMembers(familyId: string): Promise<FamilyMember[]> {
+    return this.members.filter((member) => member.familyId === familyId);
+  }
+
+  async findAllMembers(): Promise<FamilyMember[]> {
+    return [...this.members];
+  }
+
+  async setRole(
+    familyId: string,
+    userId: string,
+    role: AssignableRole,
+  ): Promise<boolean> {
+    const index = this.members.findIndex(
+      (member) =>
+        member.familyId === familyId &&
+        member.userId === userId &&
+        member.role !== 'owner',
+    );
+    if (index < 0) {
+      return false;
+    }
+    this.members[index] = FamilyMember.create({ familyId, userId, role });
+    return true;
+  }
+
+  async removeMember(familyId: string, userId: string): Promise<boolean> {
+    const index = this.members.findIndex(
+      (member) =>
+        member.familyId === familyId &&
+        member.userId === userId &&
+        member.role !== 'owner',
+    );
+    if (index < 0) {
+      return false;
+    }
+    this.members.splice(index, 1);
+    return true;
+  }
+
+  async attachClient(familyId: string, clientId: string): Promise<void> {
+    if (
+      !this.attachments.some(
+        (item) => item.familyId === familyId && item.clientId === clientId,
+      )
+    ) {
+      this.attachments.push({ familyId, clientId });
+    }
+  }
+
+  async detachClient(familyId: string, clientId: string): Promise<void> {
+    const index = this.attachments.findIndex(
+      (item) => item.familyId === familyId && item.clientId === clientId,
+    );
+    if (index >= 0) {
+      this.attachments.splice(index, 1);
+    }
+  }
+
+  async findClientIds(familyId: string): Promise<string[]> {
+    return this.attachments
+      .filter((item) => item.familyId === familyId)
+      .map((item) => item.clientId);
+  }
+
+  async findAllAttachments(): Promise<ClientAttachment[]> {
+    return [...this.attachments];
+  }
+
+  async findAttachedFamilyIds(clientId: string): Promise<string[]> {
+    return this.attachments
+      .filter((item) => item.clientId === clientId)
+      .map((item) => item.familyId);
+  }
+
+  async findMembersAttachedToClient(clientId: string): Promise<FamilyMember[]> {
+    const familyIds = new Set(
+      this.attachments
+        .filter((item) => item.clientId === clientId)
+        .map((item) => item.familyId),
+    );
+    return this.members.filter((member) => familyIds.has(member.familyId));
+  }
+
+  async findAttachedMembership(
+    userId: string,
+    clientId: string,
+  ): Promise<FamilyMember | null> {
+    const membership = await this.findMembership(userId);
+    if (!membership) {
+      return null;
+    }
+    const attached = this.attachments.some(
+      (item) =>
+        item.familyId === membership.familyId && item.clientId === clientId,
+    );
+    return attached ? membership : null;
+  }
+
+  private removeWhere(predicate: (member: FamilyMember) => boolean): void {
+    for (let i = this.members.length - 1; i >= 0; i--) {
+      if (predicate(this.members[i])) {
+        this.members.splice(i, 1);
+      }
+    }
+  }
+}
+
+export class InMemoryFamilyInvitationRepository extends FamilyInvitationRepository {
+  readonly invitations = new Map<string, FamilyInvitation>();
+
+  constructor(private readonly families: InMemoryFamilyRepository) {
+    super();
+  }
+
+  private setStatus(
+    id: string,
+    status: 'accepted' | 'declined' | 'cancelled',
+  ): void {
+    const stored = this.invitations.get(id);
+    if (stored) {
+      this.invitations.set(
+        id,
+        FamilyInvitation.fromPersistence({ ...stored.toProps(), status }),
+      );
+    }
+  }
+
+  async replacePending(invitation: FamilyInvitation): Promise<void> {
+    for (const stored of this.invitations.values()) {
+      if (
+        stored.familyId === invitation.familyId &&
+        stored.email === invitation.email &&
+        stored.status === 'pending'
+      ) {
+        this.setStatus(stored.id, 'cancelled');
+      }
+    }
+    this.invitations.set(invitation.id, invitation);
+  }
+
+  async findById(id: string): Promise<FamilyInvitation | null> {
+    return this.invitations.get(id) ?? null;
+  }
+
+  async findPendingByFamily(
+    familyId: string,
+    now: Date,
+  ): Promise<FamilyInvitation[]> {
+    return [...this.invitations.values()]
+      .filter((item) => item.familyId === familyId && item.isPending(now))
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  }
+
+  async findPendingByEmail(
+    email: string,
+    now: Date,
+  ): Promise<FamilyInvitation[]> {
+    return [...this.invitations.values()]
+      .filter((item) => item.email === email && item.isPending(now))
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  }
+
+  async countCreatedSince(familyId: string, since: Date): Promise<number> {
+    return [...this.invitations.values()].filter(
+      (item) =>
+        item.familyId === familyId &&
+        item.createdAt.getTime() >= since.getTime(),
+    ).length;
+  }
+
+  async cancel(id: string, familyId: string): Promise<boolean> {
+    const stored = this.invitations.get(id);
+    if (stored?.familyId !== familyId || stored.status !== 'pending') {
+      return false;
+    }
+    this.setStatus(id, 'cancelled');
+    return true;
+  }
+
+  async decline(id: string, now: Date): Promise<boolean> {
+    const stored = this.invitations.get(id);
+    if (!stored?.isPending(now)) {
+      return false;
+    }
+    this.setStatus(id, 'declined');
+    return true;
+  }
+
+  async accept(
+    invitation: FamilyInvitation,
+    userId: string,
+    now: Date,
+  ): Promise<AcceptOutcome> {
+    if (await this.families.findMembership(userId)) {
+      return 'already_member';
+    }
+    const stored = this.invitations.get(invitation.id);
+    if (!stored?.isPending(now)) {
+      return 'unavailable';
+    }
+    this.setStatus(invitation.id, 'accepted');
+    this.families.members.push(
+      FamilyMember.create({
+        familyId: stored.familyId,
+        userId,
+        role: stored.role,
+      }),
+    );
+    return 'accepted';
+  }
+
+  async purge(now: Date): Promise<number> {
+    const cutoff = now.getTime() - 24 * 60 * 60 * 1000;
+    let removed = 0;
+    for (const [id, item] of this.invitations) {
+      if (item.createdAt.getTime() < cutoff && !item.isPending(now)) {
+        this.invitations.delete(id);
+        removed++;
+      }
+    }
+    return removed;
   }
 }

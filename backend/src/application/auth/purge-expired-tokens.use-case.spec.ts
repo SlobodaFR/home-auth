@@ -4,8 +4,11 @@ import {
   MagicLinkToken,
 } from '../../domain/auth/magic-link-token';
 import { RefreshToken } from '../../domain/auth/refresh-token';
+import { FamilyInvitation } from '../../domain/family/family-invitation';
 import {
   InMemoryAuthorizationCodeRepository,
+  InMemoryFamilyInvitationRepository,
+  InMemoryFamilyRepository,
   InMemoryMagicLinkTokenRepository,
   InMemoryRefreshTokenRepository,
 } from '../test/in-memory-repositories';
@@ -24,12 +27,16 @@ function createUseCase() {
   const magicLinks = new InMemoryMagicLinkTokenRepository();
   const codes = new InMemoryAuthorizationCodeRepository();
   const refreshTokens = new InMemoryRefreshTokenRepository();
+  const familyInvitations = new InMemoryFamilyInvitationRepository(
+    new InMemoryFamilyRepository(),
+  );
   const useCase = new PurgeExpiredTokensUseCase(
     magicLinks,
     codes,
     refreshTokens,
+    familyInvitations,
   );
-  return { useCase, magicLinks, codes, refreshTokens };
+  return { useCase, magicLinks, codes, refreshTokens, familyInvitations };
 }
 
 const link = (id: string, issuedAt: Date) =>
@@ -73,6 +80,7 @@ describe('PurgeExpiredTokensUseCase', () => {
       magicLinks: 1,
       authorizationCodes: 1,
       refreshTokens: 1,
+      familyInvitations: 0,
     });
     expect(await magicLinks.findByTokenHash('h-old')).toBeNull();
     expect(await magicLinks.findByTokenHash('h-recent')).not.toBeNull();
@@ -134,5 +142,61 @@ describe('PurgeExpiredTokensUseCase', () => {
     expect((await codes.findByCodeHash('reused-recent'))?.reusedAt).toEqual(
       ago(MINUTE),
     );
+  });
+  describe('family invitations', () => {
+    const invitation = (
+      id: string,
+      createdAt: Date,
+      status?: 'accepted' | 'declined' | 'cancelled',
+    ) => {
+      const issued = FamilyInvitation.issue({
+        id,
+        familyId: 'f1',
+        email: `${id}@example.com`,
+        name: id,
+        role: 'child',
+        invitedByUserId: 'owner',
+        now: createdAt,
+      });
+      return status
+        ? FamilyInvitation.fromPersistence({ ...issued.toProps(), status })
+        : issued;
+    };
+
+    it('deletes expired, accepted, declined and cancelled ones, once past the daily sending window', async () => {
+      const { useCase, familyInvitations } = createUseCase();
+      await familyInvitations.replacePending(
+        invitation('expired', ago(9 * DAY)),
+      );
+      await familyInvitations.replacePending(
+        invitation('accepted', ago(2 * DAY), 'accepted'),
+      );
+      await familyInvitations.replacePending(
+        invitation('declined', ago(2 * DAY), 'declined'),
+      );
+      await familyInvitations.replacePending(
+        invitation('cancelled', ago(2 * DAY), 'cancelled'),
+      );
+
+      const result = await useCase.execute(NOW);
+
+      expect(result.familyInvitations).toBe(4);
+      expect(familyInvitations.invitations.size).toBe(0);
+    });
+
+    it('keeps pending ones, and resolved ones still counted by the daily limit', async () => {
+      const { useCase, familyInvitations } = createUseCase();
+      await familyInvitations.replacePending(
+        invitation('pending', ago(2 * DAY)),
+      );
+      await familyInvitations.replacePending(
+        invitation('declined-today', ago(MINUTE), 'declined'),
+      );
+
+      const result = await useCase.execute(NOW);
+
+      expect(result.familyInvitations).toBe(0);
+      expect(familyInvitations.invitations.size).toBe(2);
+    });
   });
 });

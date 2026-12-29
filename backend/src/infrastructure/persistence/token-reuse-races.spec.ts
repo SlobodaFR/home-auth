@@ -8,7 +8,9 @@ import {
   FakeTelemetry,
   FakeTokenService,
   InMemoryClientAccessRepository,
+  InMemoryFamilyRepository,
 } from '../../application/test/in-memory-repositories';
+import { EffectiveClientAccess } from '../../application/access/effective-client-access';
 import { AuthorizationCode } from '../../domain/auth/authorization-code';
 import { RefreshToken } from '../../domain/auth/refresh-token';
 import { RefreshTokenRepository } from '../../domain/auth/refresh-token.repository';
@@ -85,9 +87,13 @@ async function setup() {
   const telemetry = new FakeTelemetry();
   const featureFlags = new FakeFeatureFlags();
   const tokenService = new FakeTokenService();
-  const access = new InMemoryClientAccessRepository();
-  await access.grant(
+  const explicitAccess = new InMemoryClientAccessRepository();
+  await explicitAccess.grant(
     ClientAccess.create({ userId: 'user-1', clientId: 'budget' }),
+  );
+  const access = new EffectiveClientAccess(
+    explicitAccess,
+    new InMemoryFamilyRepository(),
   );
 
   await clients.save(

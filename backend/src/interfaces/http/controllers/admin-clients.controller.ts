@@ -24,6 +24,7 @@ import {
   ListClientAccessUseCase,
   RevokeClientAccessUseCase,
 } from '../../../application/admin/manage-client-access.use-case';
+import { ListClientFamilyAccessUseCase } from '../../../application/family/admin-families.use-cases';
 import { RegenerateWebhookSecretUseCase } from '../../../application/admin/regenerate-webhook-secret.use-case';
 import { UpdateClientUseCase } from '../../../application/admin/update-client.use-case';
 import { CreateClientDto } from '../dto/create-client.dto';
@@ -57,6 +58,7 @@ export class AdminClientsController {
     private readonly revokeClientAccessUseCase: RevokeClientAccessUseCase,
     private readonly listClientAccessUseCase: ListClientAccessUseCase,
     private readonly regenerateWebhookSecretUseCase: RegenerateWebhookSecretUseCase,
+    private readonly listClientFamilyAccessUseCase: ListClientFamilyAccessUseCase,
   ) {}
 
   @Get()
@@ -120,6 +122,17 @@ export class AdminClientsController {
     return this.listClientAccessUseCase.execute(id);
   }
 
+  @Get(':id/family-access')
+  @ApiOperation({
+    summary: 'List the access a client gives through attached families',
+    description: 'GET :id/access keeps listing explicit grants only.',
+  })
+  async listFamilyAccess(
+    @Param('id') id: string,
+  ): Promise<{ userId: string; familyId: string; role: string }[]> {
+    return this.listClientFamilyAccessUseCase.execute(id);
+  }
+
   @Post(':id/access')
   @HttpCode(204)
   @ApiOperation({ summary: 'Grant a user access to a client' })
@@ -135,6 +148,11 @@ export class AdminClientsController {
   @HttpCode(204)
   @ApiOperation({ summary: 'Revoke a user access to a client' })
   @ApiResponse({ status: 204, description: 'Access revoked' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'ACCESS_FROM_FAMILY: the user is a member of a family attached to the client; nothing was changed',
+  })
   async revokeAccess(
     @Param('id') id: string,
     @Param('userId') userId: string,

@@ -13,9 +13,12 @@ import {
   InMemoryAuthorizationCodeRepository,
   InMemoryClientAccessRepository,
   InMemoryClientRepository,
+  InMemoryFamilyRepository,
   InMemoryRefreshTokenRepository,
   InMemoryUserRepository,
 } from '../test/in-memory-repositories';
+import { Family } from '../../domain/family/family';
+import { EffectiveClientAccess } from '../access/effective-client-access';
 import { ClientAccess } from '../../domain/client-access/client-access';
 import { ExchangeCodeUseCase } from './exchange-code.use-case';
 
@@ -34,6 +37,7 @@ describe('ExchangeCodeUseCase', () => {
     const telemetry = new FakeTelemetry();
     const featureFlags = new FakeFeatureFlags();
     const clientAccessRepository = new InMemoryClientAccessRepository();
+    const familyRepository = new InMemoryFamilyRepository();
     const useCase = new ExchangeCodeUseCase(
       clientRepository,
       authorizationCodeRepository,
@@ -42,10 +46,11 @@ describe('ExchangeCodeUseCase', () => {
       tokenService,
       telemetry,
       featureFlags,
-      clientAccessRepository,
+      new EffectiveClientAccess(clientAccessRepository, familyRepository),
     );
     return {
       useCase,
+      familyRepository,
       clientAccessRepository,
       telemetry,
       featureFlags,
@@ -543,6 +548,84 @@ describe('ExchangeCodeUseCase', () => {
       await expect(exchange(deps)).resolves.toMatchObject({
         tokenType: 'Bearer',
       });
+    });
+  });
+  describe('family claims', () => {
+    const exchange = (deps: ReturnType<typeof createUseCase>) =>
+      deps.useCase.execute({
+        code: RAW_CODE,
+        clientId: 'budget',
+        clientSecret: RAW_SECRET,
+        redirectUri: REDIRECT_URI,
+      });
+
+    it('puts no family claim in the token of a client attached to no family', async () => {
+      const deps = createUseCase();
+      await seed(deps);
+
+      const claims = JSON.parse((await exchange(deps)).accessToken) as object;
+
+      expect(Object.keys(claims).sort()).toEqual([
+        'aud',
+        'email',
+        'exp',
+        'iat',
+        'isAdmin',
+        'name',
+        'sub',
+      ]);
+    });
+
+    it('adds familyId and familyRole for a member of an attached family', async () => {
+      const deps = createUseCase();
+      await seed(deps);
+      await deps.familyRepository.createWithOwner(
+        Family.create({ id: 'f1', name: 'Dupont' }),
+        'user-1',
+      );
+      await deps.familyRepository.attachClient('f1', 'budget');
+
+      const claims = JSON.parse((await exchange(deps)).accessToken) as {
+        familyId: string;
+        familyRole: string;
+      };
+
+      expect(claims.familyId).toBe('f1');
+      expect(claims.familyRole).toBe('owner');
+    });
+
+    it('lets a member of an attached family in without explicit grant', async () => {
+      const deps = createUseCase();
+      await seed(deps);
+      await deps.clientAccessRepository.revoke('user-1', 'budget');
+      await deps.familyRepository.createWithOwner(
+        Family.create({ id: 'f1', name: 'Dupont' }),
+        'user-1',
+      );
+      await deps.familyRepository.attachClient('f1', 'budget');
+
+      await expect(exchange(deps)).resolves.toMatchObject({
+        tokenType: 'Bearer',
+      });
+    });
+
+    it('refuses a member whose family is not attached, without consuming the code', async () => {
+      const deps = createUseCase();
+      await seed(deps);
+      await deps.clientAccessRepository.revoke('user-1', 'budget');
+      await deps.familyRepository.createWithOwner(
+        Family.create({ id: 'f1', name: 'Dupont' }),
+        'user-1',
+      );
+
+      await expect(exchange(deps)).rejects.toThrow(UnauthorizedException);
+      expect(
+        (
+          await deps.authorizationCodeRepository.findByCodeHash(
+            hashToken(RAW_CODE),
+          )
+        )?.used,
+      ).toBe(false);
     });
   });
 });

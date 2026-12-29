@@ -3,10 +3,13 @@ import { MagicLinkToken } from '../../domain/auth/magic-link-token';
 import { EmailMessage, EmailSender } from '../../domain/shared/email-sender';
 import { pseudonymize } from '../../domain/shared/pseudonymize';
 import { User } from '../../domain/user/user';
+import { FamilyInvitation } from '../../domain/family/family-invitation';
 import {
   FakeConfigService,
   FakeEmailSender,
   FakeTelemetry,
+  InMemoryFamilyInvitationRepository,
+  InMemoryFamilyRepository,
   InMemoryMagicLinkTokenRepository,
   InMemoryUserRepository,
 } from '../test/in-memory-repositories';
@@ -22,14 +25,19 @@ function createUseCase(
   const userRepository = new InMemoryUserRepository();
   const magicLinkTokenRepository = new InMemoryMagicLinkTokenRepository();
   const telemetry = new FakeTelemetry();
+  const invitations = new InMemoryFamilyInvitationRepository(
+    new InMemoryFamilyRepository(),
+  );
   const useCase = new RequestMagicLinkUseCase(
     userRepository,
     magicLinkTokenRepository,
     emailSender,
     new FakeConfigService(config) as never,
     telemetry,
+    invitations,
   );
   return {
+    invitations,
     useCase,
     userRepository,
     magicLinkTokenRepository,
@@ -348,5 +356,98 @@ describe('RequestMagicLinkUseCase', () => {
 
       expect(emailSender.sent).toHaveLength(1);
     });
+  });
+});
+
+describe('RequestMagicLinkUseCase for an invited address', () => {
+  const invite = (email = 'bob@example.com') =>
+    FamilyInvitation.issue({
+      id: 'inv-1',
+      familyId: 'f1',
+      email,
+      name: 'Bob',
+      role: 'adult',
+      invitedByUserId: 'owner',
+    });
+
+  it('sends a link to an unknown address that holds a pending invitation, and creates no account', async () => {
+    const { useCase, invitations, emailSender, userRepository, telemetry } =
+      createUseCase();
+    await invitations.replacePending(invite());
+
+    await useCase.execute('Bob@Example.com');
+
+    expect(emailSender.sent).toHaveLength(1);
+    expect(emailSender.sent[0].to).toBe('bob@example.com');
+    expect(await userRepository.count()).toBe(0);
+    expect(telemetry.captured.map((c) => c.event)).toEqual([
+      { name: 'magic_link_requested', properties: { outcome: 'sent' } },
+    ]);
+  });
+
+  it('keeps ignoring an unknown address whose invitation was cancelled', async () => {
+    const { useCase, invitations, emailSender, magicLinkTokenRepository } =
+      createUseCase();
+    await invitations.replacePending(invite());
+    await invitations.cancel('inv-1', 'f1');
+
+    await useCase.execute('bob@example.com');
+
+    expect(emailSender.sent).toEqual([]);
+    expect(
+      await magicLinkTokenRepository.countIssuedSince(
+        'bob@example.com',
+        new Date(Date.now() - 60_000),
+      ),
+    ).toBe(0);
+  });
+
+  it('keeps ignoring an unknown address whose invitation expired', async () => {
+    const { useCase, invitations, emailSender } = createUseCase();
+    await invitations.replacePending(
+      FamilyInvitation.issue({
+        id: 'inv-old',
+        familyId: 'f1',
+        email: 'bob@example.com',
+        name: 'Bob',
+        role: 'adult',
+        invitedByUserId: 'owner',
+        now: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000),
+      }),
+    );
+
+    await useCase.execute('bob@example.com');
+
+    expect(emailSender.sent).toEqual([]);
+  });
+
+  it('applies the per-address link limit to invited addresses too', async () => {
+    const { useCase, invitations, emailSender } = createUseCase();
+    await invitations.replacePending(invite());
+
+    for (let i = 0; i < 12; i++) {
+      await useCase.execute('bob@example.com');
+    }
+
+    expect(emailSender.sent).toHaveLength(10);
+  });
+
+  it('does not log the address of an invited visitor', async () => {
+    const log = vi
+      .spyOn(Logger.prototype, 'log')
+      .mockImplementation(() => undefined);
+    const warn = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    const { useCase, invitations } = createUseCase();
+    await invitations.replacePending(invite());
+
+    await useCase.execute('bob@example.com');
+    await useCase.execute('nobody@example.com');
+
+    expect(JSON.stringify([...log.mock.calls, ...warn.mock.calls])).not.toMatch(
+      /bob@|nobody@/,
+    );
+    vi.restoreAllMocks();
   });
 });

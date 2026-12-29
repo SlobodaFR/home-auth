@@ -1,11 +1,14 @@
 import { Client } from '../../domain/client/client';
 import { ClientAccess } from '../../domain/client-access/client-access';
 import { hashToken } from '../../domain/shared/hash';
+import { Family } from '../../domain/family/family';
 import {
   InMemoryAuthorizationCodeRepository,
   InMemoryClientAccessRepository,
   InMemoryClientRepository,
+  InMemoryFamilyRepository,
 } from '../test/in-memory-repositories';
+import { EffectiveClientAccess } from '../access/effective-client-access';
 import { AuthorizeUseCase } from './authorize.use-case';
 
 const REDIRECT_URI = 'https://budget.example.com/auth/callback';
@@ -16,12 +19,14 @@ describe('AuthorizeUseCase', () => {
     const clientAccessRepository = new InMemoryClientAccessRepository();
     const authorizationCodeRepository =
       new InMemoryAuthorizationCodeRepository();
+    const familyRepository = new InMemoryFamilyRepository();
     const useCase = new AuthorizeUseCase(
       clientRepository,
-      clientAccessRepository,
+      new EffectiveClientAccess(clientAccessRepository, familyRepository),
       authorizationCodeRepository,
     );
     return {
+      familyRepository,
       useCase,
       clientRepository,
       clientAccessRepository,
@@ -133,5 +138,39 @@ describe('AuthorizeUseCase', () => {
         redirectUri: REDIRECT_URI,
       }),
     ).rejects.toThrow('User is not authorized for client budget');
+  });
+  it('issues a code to a member of a family attached to the client, with no explicit grant', async () => {
+    const { useCase, clientRepository, familyRepository } = createUseCase();
+    await seedClient(clientRepository);
+    await familyRepository.createWithOwner(
+      Family.create({ id: 'f1', name: 'Dupont' }),
+      'user-1',
+    );
+    await familyRepository.attachClient('f1', 'budget');
+
+    const code = await useCase.execute({
+      userId: 'user-1',
+      clientId: 'budget',
+      redirectUri: REDIRECT_URI,
+    });
+
+    expect(code).toHaveLength(64);
+  });
+
+  it('refuses a member of a family that is not attached to the client', async () => {
+    const { useCase, clientRepository, familyRepository } = createUseCase();
+    await seedClient(clientRepository);
+    await familyRepository.createWithOwner(
+      Family.create({ id: 'f1', name: 'Dupont' }),
+      'user-1',
+    );
+
+    await expect(
+      useCase.execute({
+        userId: 'user-1',
+        clientId: 'budget',
+        redirectUri: REDIRECT_URI,
+      }),
+    ).rejects.toThrow('not authorized');
   });
 });

@@ -44,6 +44,60 @@ export interface UpdateClientPayload {
   logoutWebhookUrl?: string | null;
 }
 
+export type FamilyRole = 'owner' | 'adult' | 'child';
+export type AssignableRole = 'adult' | 'child';
+
+export interface FamilyMemberView {
+  userId: string;
+  name: string;
+  role: FamilyRole;
+}
+
+export interface SentInvitation {
+  id: string;
+  email: string;
+  name: string;
+  role: AssignableRole;
+  expiresAt: string;
+}
+
+export interface ReceivedInvitation {
+  id: string;
+  familyName: string;
+  invitedBy: string;
+  role: AssignableRole;
+  expiresAt: string;
+}
+
+export interface FamilyView {
+  id: string;
+  name: string;
+  myRole: FamilyRole;
+  members: FamilyMemberView[];
+  /** Only for the owner. */
+  pendingInvitations?: SentInvitation[];
+  apps: { name: string; url: string }[];
+}
+
+export interface MyFamily {
+  family: FamilyView | null;
+  invitations: ReceivedInvitation[];
+}
+
+export interface AdminFamily {
+  id: string;
+  name: string;
+  ownerUserId: string;
+  memberCount: number;
+  clientIds: string[];
+}
+
+export interface ClientFamilyAccess {
+  userId: string;
+  familyId: string;
+  role: FamilyRole;
+}
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -188,5 +242,97 @@ export const apiClient = {
     await request(`/admin/clients/${clientId}/access/${userId}`, {
       method: 'DELETE',
     });
+  },
+
+  fetchMyFamily(): Promise<MyFamily> {
+    return request<MyFamily>('/families/mine');
+  },
+
+  renameFamily(name: string): Promise<FamilyView> {
+    return sendJson('/families/mine', 'PATCH', { name });
+  },
+
+  inviteToFamily(payload: {
+    email: string;
+    name: string;
+    role: AssignableRole;
+  }): Promise<SentInvitation> {
+    return sendJson('/families/mine/invitations', 'POST', payload);
+  },
+
+  async cancelFamilyInvitation(id: string): Promise<void> {
+    await request(`/families/mine/invitations/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  changeFamilyMemberRole(
+    userId: string,
+    role: AssignableRole,
+  ): Promise<FamilyView> {
+    return sendJson(
+      `/families/mine/members/${encodeURIComponent(userId)}`,
+      'PATCH',
+      { role },
+    );
+  },
+
+  async removeFamilyMember(userId: string): Promise<void> {
+    await request(`/families/mine/members/${encodeURIComponent(userId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  async leaveFamily(): Promise<void> {
+    await request('/families/mine/leave', { method: 'POST' });
+  },
+
+  async acceptFamilyInvitation(id: string): Promise<void> {
+    await request(`/families/invitations/${encodeURIComponent(id)}/accept`, {
+      method: 'POST',
+    });
+  },
+
+  async declineFamilyInvitation(id: string): Promise<void> {
+    await request(`/families/invitations/${encodeURIComponent(id)}/decline`, {
+      method: 'POST',
+    });
+  },
+
+  fetchAdminFamilies(): Promise<AdminFamily[]> {
+    return request<AdminFamily[]>('/admin/families');
+  },
+
+  createFamily(payload: {
+    name: string;
+    ownerUserId: string;
+  }): Promise<AdminFamily> {
+    return sendJson('/admin/families', 'POST', payload);
+  },
+
+  async dissolveFamily(id: string): Promise<void> {
+    await request(`/admin/families/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  async attachClientToFamily(id: string, clientId: string): Promise<void> {
+    await request(
+      `/admin/families/${encodeURIComponent(id)}/clients/${encodeURIComponent(clientId)}`,
+      { method: 'PUT' },
+    );
+  },
+
+  async detachClientFromFamily(id: string, clientId: string): Promise<void> {
+    await request(
+      `/admin/families/${encodeURIComponent(id)}/clients/${encodeURIComponent(clientId)}`,
+      { method: 'DELETE' },
+    );
+  },
+
+  fetchClientFamilyAccess(clientId: string): Promise<ClientFamilyAccess[]> {
+    return request<ClientFamilyAccess[]>(
+      `/admin/clients/${encodeURIComponent(clientId)}/family-access`,
+    );
   },
 };

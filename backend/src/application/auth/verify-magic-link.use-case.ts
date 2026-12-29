@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import {
   Injectable,
   NotFoundException,
@@ -5,8 +6,10 @@ import {
 } from '@nestjs/common';
 import { MagicLinkTokenRepository } from '../../domain/auth/magic-link-token.repository';
 import { SessionService } from '../../domain/auth/session.service';
+import { FamilyInvitationRepository } from '../../domain/family/family-invitation.repository';
 import { hashToken } from '../../domain/shared/hash';
 import { Telemetry } from '../../domain/shared/telemetry';
+import { User } from '../../domain/user/user';
 import { UserRepository } from '../../domain/user/user.repository';
 
 export interface VerifyMagicLinkResult {
@@ -21,6 +24,7 @@ export class VerifyMagicLinkUseCase {
     private readonly userRepository: UserRepository,
     private readonly sessionService: SessionService,
     private readonly telemetry: Telemetry,
+    private readonly familyInvitationRepository: FamilyInvitationRepository,
   ) {}
 
   async execute(rawToken: string): Promise<VerifyMagicLinkResult> {
@@ -65,7 +69,9 @@ export class VerifyMagicLinkUseCase {
       throw new UnauthorizedException('Magic link already used');
     }
 
-    const user = await this.userRepository.findByEmail(consumed.email);
+    const user =
+      (await this.userRepository.findByEmail(consumed.email)) ??
+      (await this.createInvitedUser(consumed.email, now));
     if (!user) {
       this.telemetry.capture({
         name: 'magic_link_failed',
@@ -84,5 +90,41 @@ export class VerifyMagicLinkUseCase {
     );
 
     return { sessionToken, userId: user.id };
+  }
+
+  /**
+   * The mailbox is proven at this point, so an address with a pending invitation gets its
+   * account now (never when the link was requested). Re-checked here: an invitation cancelled
+   * since the request must not create anything. Find-or-create: a concurrent verification may
+   * have created it first, then its account is used.
+   */
+  private async createInvitedUser(
+    email: string,
+    now: Date,
+  ): Promise<User | null> {
+    const invitation = (
+      await this.familyInvitationRepository.findPendingByEmail(email, now)
+    ).at(0);
+    if (!invitation) {
+      return null;
+    }
+    try {
+      const user = User.create({
+        id: randomUUID(),
+        email,
+        name: invitation.name,
+        avatarKey: null,
+        isAdmin: false,
+        createdAt: now,
+      });
+      await this.userRepository.save(user);
+      return user;
+    } catch (error: unknown) {
+      const winner = await this.userRepository.findByEmail(email);
+      if (winner) {
+        return winner;
+      }
+      throw error;
+    }
   }
 }

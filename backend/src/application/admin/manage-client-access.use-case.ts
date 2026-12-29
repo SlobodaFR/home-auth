@@ -1,10 +1,20 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { RefreshTokenRepository } from '../../domain/auth/refresh-token.repository';
 import { WebhookNotifier } from '../../domain/shared/webhook-notifier';
 import { ClientRepository } from '../../domain/client/client.repository';
 import { ClientAccess } from '../../domain/client-access/client-access';
 import { ClientAccessRepository } from '../../domain/client-access/client-access.repository';
+import { FamilyRepository } from '../../domain/family/family.repository';
 import { UserRepository } from '../../domain/user/user.repository';
+import {
+  ACCESS_REVOKED_EVENT,
+  notifyAccessRevoked,
+} from '../access/access-revoked-webhook';
 
 @Injectable()
 export class GrantClientAccessUseCase {
@@ -27,8 +37,7 @@ export class GrantClientAccessUseCase {
   }
 }
 
-/** Event carried by the logout webhook when a member loses access to one client. */
-export const ACCESS_REVOKED_EVENT = 'access_revoked';
+export { ACCESS_REVOKED_EVENT };
 
 @Injectable()
 export class RevokeClientAccessUseCase {
@@ -39,6 +48,7 @@ export class RevokeClientAccessUseCase {
     private readonly clientAccessRepository: ClientAccessRepository,
     private readonly refreshTokenRepository: RefreshTokenRepository,
     private readonly webhookNotifier: WebhookNotifier,
+    private readonly familyRepository: FamilyRepository,
   ) {}
 
   /**
@@ -51,33 +61,24 @@ export class RevokeClientAccessUseCase {
     if (!client) {
       throw new NotFoundException(`Client ${clientId} not found`);
     }
+    // The access of a family member comes from the family: cutting the explicit grant would not
+    // cut anything, so refuse (even if a grant exists too) and change nothing.
+    if (await this.familyRepository.findAttachedMembership(userId, clientId)) {
+      throw new ConflictException({
+        statusCode: 409,
+        error: 'Conflict',
+        code: 'ACCESS_FROM_FAMILY',
+        message:
+          "Cet utilisateur a accès par sa famille : retirez-le de la famille ou détachez l'application de la famille.",
+      });
+    }
     await this.refreshTokenRepository.deleteAllForUserAndClient(
       userId,
       clientId,
     );
     await this.clientAccessRepository.revoke(userId, clientId);
-
-    if (!client.logoutWebhookUrl) {
-      return;
-    }
     // Never block the admin action on the client app: no await, failures only logged.
-    let delivery: Promise<void>;
-    try {
-      delivery = this.webhookNotifier.notify(
-        client.logoutWebhookUrl,
-        { userId, event: ACCESS_REVOKED_EVENT },
-        client.activeWebhookSecrets(new Date()),
-      );
-    } catch (error: unknown) {
-      delivery = Promise.reject(
-        error instanceof Error ? error : new Error('unknown error'),
-      );
-    }
-    delivery.catch((error: unknown) => {
-      this.logger.warn(
-        `Access-revoked webhook for client ${client.id} failed: ${String(error)}`,
-      );
-    });
+    notifyAccessRevoked(this.webhookNotifier, this.logger, client, userId);
   }
 }
 

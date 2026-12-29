@@ -12,9 +12,12 @@ import {
   FakeTokenService,
   InMemoryClientAccessRepository,
   InMemoryClientRepository,
+  InMemoryFamilyRepository,
   InMemoryRefreshTokenRepository,
   InMemoryUserRepository,
 } from '../test/in-memory-repositories';
+import { Family } from '../../domain/family/family';
+import { EffectiveClientAccess } from '../access/effective-client-access';
 import { ClientAccess } from '../../domain/client-access/client-access';
 import { RefreshTokenUseCase } from './refresh-token.use-case';
 
@@ -31,6 +34,7 @@ describe('RefreshTokenUseCase', () => {
     const telemetry = new FakeTelemetry();
     const featureFlags = new FakeFeatureFlags();
     const clientAccessRepository = new InMemoryClientAccessRepository();
+    const familyRepository = new InMemoryFamilyRepository();
     const useCase = new RefreshTokenUseCase(
       clientRepository,
       refreshTokenRepository,
@@ -38,10 +42,11 @@ describe('RefreshTokenUseCase', () => {
       tokenService,
       telemetry,
       featureFlags,
-      clientAccessRepository,
+      new EffectiveClientAccess(clientAccessRepository, familyRepository),
     );
     return {
       useCase,
+      familyRepository,
       clientAccessRepository,
       telemetry,
       featureFlags,
@@ -747,6 +752,63 @@ describe('RefreshTokenUseCase', () => {
 
       expect(deps.featureFlags.asked).toEqual([]);
       expect(reuseEvents(deps)).toEqual([]);
+    });
+  });
+  describe('family access', () => {
+    const refresh = (deps: ReturnType<typeof createUseCase>) =>
+      deps.useCase.execute({
+        refreshToken: RAW_REFRESH_TOKEN,
+        clientId: 'budget',
+        clientSecret: RAW_SECRET,
+      });
+
+    it('puts no family claim in the token of a client attached to no family', async () => {
+      const deps = createUseCase();
+      await seed(deps);
+
+      const claims = JSON.parse((await refresh(deps)).accessToken) as object;
+
+      expect(claims).not.toHaveProperty('familyId');
+      expect(claims).not.toHaveProperty('familyRole');
+    });
+
+    it('adds the family claims, and works without explicit grant', async () => {
+      const deps = createUseCase();
+      await seed(deps);
+      await deps.clientAccessRepository.revoke('user-1', 'budget');
+      await deps.familyRepository.createWithOwner(
+        Family.create({ id: 'f1', name: 'Dupont' }),
+        'user-1',
+      );
+      await deps.familyRepository.attachClient('f1', 'budget');
+
+      const claims = JSON.parse((await refresh(deps)).accessToken) as {
+        familyId: string;
+        familyRole: string;
+      };
+
+      expect(claims).toMatchObject({ familyId: 'f1', familyRole: 'owner' });
+    });
+
+    it('refuses a member once the family is detached, token not consumed', async () => {
+      const deps = createUseCase();
+      await seed(deps);
+      await deps.clientAccessRepository.revoke('user-1', 'budget');
+      await deps.familyRepository.createWithOwner(
+        Family.create({ id: 'f1', name: 'Dupont' }),
+        'user-1',
+      );
+      await deps.familyRepository.attachClient('f1', 'budget');
+      await deps.familyRepository.detachClient('f1', 'budget');
+
+      await expect(refresh(deps)).rejects.toThrow(UnauthorizedException);
+      expect(
+        (
+          await deps.refreshTokenRepository.findByTokenHash(
+            hashToken(RAW_REFRESH_TOKEN),
+          )
+        )?.rotatedAt,
+      ).toBeNull();
     });
   });
 });

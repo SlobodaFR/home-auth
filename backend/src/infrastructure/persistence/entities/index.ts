@@ -1,6 +1,10 @@
 import { AuthorizationCodeOrmEntity } from './authorization-code.orm-entity';
 import { ClientAccessOrmEntity } from './client-access.orm-entity';
+import { ClientFamilyOrmEntity } from './client-family.orm-entity';
 import { ClientOrmEntity } from './client.orm-entity';
+import { FamilyInvitationOrmEntity } from './family-invitation.orm-entity';
+import { FamilyMemberOrmEntity } from './family-member.orm-entity';
+import { FamilyOrmEntity } from './family.orm-entity';
 import { MagicLinkTokenOrmEntity } from './magic-link-token.orm-entity';
 import { RefreshTokenOrmEntity } from './refresh-token.orm-entity';
 import { UserOrmEntity } from './user.orm-entity';
@@ -13,4 +17,8 @@ export const ENTITIES = [
   AuthorizationCodeOrmEntity,
   RefreshTokenOrmEntity,
   MagicLinkTokenOrmEntity,
+  FamilyOrmEntity,
+  FamilyMemberOrmEntity,
+  FamilyInvitationOrmEntity,
+  ClientFamilyOrmEntity,
 ];

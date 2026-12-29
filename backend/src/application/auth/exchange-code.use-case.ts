@@ -12,12 +12,12 @@ import {
   ACCESS_TOKEN_TTL,
   TokenService,
 } from '../../domain/auth/token.service';
-import { ClientAccessRepository } from '../../domain/client-access/client-access.repository';
 import { ClientRepository } from '../../domain/client/client.repository';
 import { hashToken, verifySecret } from '../../domain/shared/hash';
 import { FeatureFlags } from '../../domain/shared/feature-flags';
 import { Telemetry } from '../../domain/shared/telemetry';
 import { UserRepository } from '../../domain/user/user.repository';
+import { EffectiveClientAccess } from '../access/effective-client-access';
 import { REUSE_REVOCATION_FLAG } from './token-reuse';
 
 export interface ExchangeCodeInput {
@@ -46,7 +46,7 @@ export class ExchangeCodeUseCase {
     private readonly tokenService: TokenService,
     private readonly telemetry: Telemetry,
     private readonly featureFlags: FeatureFlags,
-    private readonly clientAccessRepository: ClientAccessRepository,
+    private readonly clientAccess: EffectiveClientAccess,
   ) {}
 
   /**
@@ -100,12 +100,11 @@ export class ExchangeCodeUseCase {
     }
 
     // Access withdrawn since /authorize (code TTL 60 s): refused before the code is consumed.
-    if (
-      !(await this.clientAccessRepository.exists(
-        authorizationCode.userId,
-        client.id,
-      ))
-    ) {
+    const access = await this.clientAccess.resolve(
+      authorizationCode.userId,
+      client.id,
+    );
+    if (!access.allowed) {
       throw new UnauthorizedException('Invalid authorization code');
     }
 
@@ -143,6 +142,10 @@ export class ExchangeCodeUseCase {
       name: user.name,
       isAdmin: user.isAdmin,
       aud: client.id,
+      ...(access.family && {
+        familyId: access.family.id,
+        familyRole: access.family.role,
+      }),
     });
 
     const rawRefreshToken = randomBytes(32).toString('hex');
@@ -169,6 +172,12 @@ export class ExchangeCodeUseCase {
     ) {
       await this.refreshTokenRepository.deleteFamily(redeemed.codeHash);
       throw new UnauthorizedException('Authorization code already used');
+    }
+    // Access lost between the check above and the insert (a family removal runs its token cut-off
+    // before our insert lands): take the token back rather than leave a login after the revocation.
+    if (!(await this.clientAccess.hasAccess(user.id, client.id))) {
+      await this.refreshTokenRepository.deleteFamily(redeemed.codeHash);
+      throw new UnauthorizedException('Invalid authorization code');
     }
 
     this.telemetry.capture(

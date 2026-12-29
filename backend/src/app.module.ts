@@ -12,6 +12,7 @@ import { DatabaseModule } from './infrastructure/persistence/database.module';
 import { API_ROUTES } from './interfaces/http/api-routes';
 import { AdminModule } from './interfaces/http/modules/admin.module';
 import { AuthModule } from './interfaces/http/modules/auth.module';
+import { FamiliesModule } from './interfaces/http/modules/families.module';
 import { OAuthModule } from './interfaces/http/modules/oauth.module';
 import { ProfileModule } from './interfaces/http/modules/profile.module';
 import { ServerErrorTelemetryFilter } from './interfaces/http/server-error-telemetry.filter';
@@ -37,6 +38,7 @@ import { throttlerOptions } from './interfaces/http/throttling';
     OAuthModule,
     ProfileModule,
     AdminModule,
+    FamiliesModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: TelemetryThrottlerGuard },

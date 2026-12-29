@@ -82,7 +82,7 @@ describe('OAuth state and PKCE (HTTP)', () => {
   });
 
   it('POST /clients/members returns the member ids, never cached', async () => {
-    members.mockResolvedValue(['u1', 'u2']);
+    members.mockResolvedValue({ userIds: ['u1', 'u2'] });
 
     const response = await request(app.getHttpServer())
       .post('/clients/members')
@@ -95,6 +95,20 @@ describe('OAuth state and PKCE (HTTP)', () => {
       clientId: 'memory',
       clientSecret: 's3cret',
     });
+  });
+
+  it('POST /clients/members adds the families of a client attached to one', async () => {
+    const families = [
+      { id: 'f1', members: [{ userId: 'u1', role: 'owner' as const }] },
+    ];
+    members.mockResolvedValue({ userIds: ['u1'], families });
+
+    const response = await request(app.getHttpServer())
+      .post('/clients/members')
+      .send({ client_id: 'memory', client_secret: 's3cret' })
+      .expect(200);
+
+    expect(response.body).toEqual({ userIds: ['u1'], families });
   });
 
   it('POST /clients/members rejects a body without credentials', async () => {

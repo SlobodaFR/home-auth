@@ -13,12 +13,25 @@ import { RegenerateWebhookSecretUseCase } from '../../../application/admin/regen
 import { RevokeUserSessionsUseCase } from '../../../application/admin/revoke-user-sessions.use-case';
 import { UpdateClientUseCase } from '../../../application/admin/update-client.use-case';
 import { UpdateUserUseCase } from '../../../application/admin/update-user.use-case';
+import {
+  AttachClientUseCase,
+  CreateFamilyUseCase,
+  DetachClientUseCase,
+  DissolveFamilyUseCase,
+  ListClientFamilyAccessUseCase,
+  ListFamiliesUseCase,
+} from '../../../application/family/admin-families.use-cases';
 import { LogoutUseCase } from '../../../application/auth/logout.use-case';
 import { AdminClientsController } from '../controllers/admin-clients.controller';
+import { AdminFamiliesController } from '../controllers/admin-families.controller';
 import { AdminUsersController } from '../controllers/admin-users.controller';
 
 @Module({
-  controllers: [AdminUsersController, AdminClientsController],
+  controllers: [
+    AdminUsersController,
+    AdminClientsController,
+    AdminFamiliesController,
+  ],
   providers: [
     ListUsersUseCase,
     InviteUserUseCase,
@@ -34,6 +47,12 @@ import { AdminUsersController } from '../controllers/admin-users.controller';
     RevokeClientAccessUseCase,
     ListClientAccessUseCase,
     RegenerateWebhookSecretUseCase,
+    ListFamiliesUseCase,
+    CreateFamilyUseCase,
+    DissolveFamilyUseCase,
+    AttachClientUseCase,
+    DetachClientUseCase,
+    ListClientFamilyAccessUseCase,
   ],
 })
 export class AdminModule {}
