@@ -17,7 +17,6 @@ describe('TokenPurgeScheduler', () => {
       magicLinks: 1,
       authorizationCodes: 0,
       refreshTokens: 0,
-      familyInvitations: 0,
     });
     scheduler = new TokenPurgeScheduler({
       execute,

@@ -20,12 +20,22 @@ export abstract class FamilyRepository {
   abstract findById(id: string): Promise<Family | null>;
   abstract findAll(): Promise<Family[]>;
   abstract save(family: Family): Promise<void>;
-  /** Also removes members, invitations and attachments. */
+  /** Also removes members and attachments. */
   abstract delete(id: string): Promise<void>;
 
   abstract findMembership(userId: string): Promise<FamilyMember | null>;
   abstract findMembers(familyId: string): Promise<FamilyMember[]>;
   abstract findAllMembers(): Promise<FamilyMember[]>;
+  /**
+   * Adds a user as adult or child. 'taken': the user already belongs to a family (this one or
+   * another; the caller reads findMembership to tell). 'missing': the family or the user does
+   * not exist (any more). Nothing is written in both cases.
+   */
+  abstract addMember(
+    familyId: string,
+    userId: string,
+    role: AssignableRole,
+  ): Promise<'added' | 'taken' | 'missing'>;
   /** Changes the role of a member who is not the owner; false otherwise. */
   abstract setRole(
     familyId: string,

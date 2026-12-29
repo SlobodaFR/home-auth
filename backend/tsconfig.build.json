@@ -4,7 +4,8 @@
     "node_modules",
     "dist",
     "**/*.spec.ts",
-    "src/application/test/**"
+    "src/application/test/**",
+    "src/test-support/**"
   ],
   "compilerOptions": { "incremental": false, "types": ["node", "multer"] }
 }

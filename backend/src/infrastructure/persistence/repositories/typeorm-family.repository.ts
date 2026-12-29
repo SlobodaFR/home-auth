@@ -11,7 +11,7 @@ import {
 import { ClientFamilyOrmEntity } from '../entities/client-family.orm-entity';
 import { FamilyMemberOrmEntity } from '../entities/family-member.orm-entity';
 import { FamilyOrmEntity } from '../entities/family.orm-entity';
-import { isUniqueViolation } from './sqlite-errors';
+import { isForeignKeyViolation, isUniqueViolation } from './sqlite-errors';
 
 @Injectable()
 export class TypeOrmFamilyRepository extends FamilyRepository {
@@ -66,7 +66,7 @@ export class TypeOrmFamilyRepository extends FamilyRepository {
   }
 
   async delete(id: string): Promise<void> {
-    // Members, invitations and attachments follow through ON DELETE CASCADE.
+    // Members and attachments follow through ON DELETE CASCADE.
     await this.families.delete({ id });
   }
 
@@ -87,6 +87,27 @@ export class TypeOrmFamilyRepository extends FamilyRepository {
     return (await this.members.find({ order: { userId: 'ASC' } })).map(
       toMember,
     );
+  }
+
+  async addMember(
+    familyId: string,
+    userId: string,
+    role: AssignableRole,
+  ): Promise<'added' | 'taken' | 'missing'> {
+    try {
+      await this.members.insert({ userId, familyId, role });
+      return 'added';
+    } catch (error: unknown) {
+      // The unique user id: already in a family. The foreign keys: the family was dissolved or
+      // the user deleted meanwhile.
+      if (isUniqueViolation(error)) {
+        return 'taken';
+      }
+      if (isForeignKeyViolation(error)) {
+        return 'missing';
+      }
+      throw error;
+    }
   }
 
   async setRole(

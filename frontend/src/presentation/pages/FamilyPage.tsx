@@ -1,19 +1,11 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { safeAuthorizeRedirect } from '../../domain/auth-redirect';
-import {
-  expiryLabel,
-  familyErrorMessage,
-  roleLabel,
-  roleSentence,
-} from '../../domain/family';
+import { Link } from 'react-router-dom';
+import { familyErrorMessage, roleLabel } from '../../domain/family';
 import {
   AssignableRole,
   FamilyMemberView,
   FamilyView,
   MyFamily,
-  ReceivedInvitation,
-  SentInvitation,
   apiClient,
 } from '../../infrastructure/api-client';
 import { useAuth } from '../auth/AuthProvider';
@@ -21,7 +13,6 @@ import { ConnectionsSection } from '../components/ConnectionsSection';
 import { Modal } from '../components/Modal';
 
 const FOCUS = 'focus-visible:ring-2 focus-visible:ring-primary outline-none';
-const PRIMARY_BUTTON = `min-h-[44px] px-lg py-sm bg-primary text-white rounded-lg font-button-md text-button-md hover:bg-primary-container transition-all disabled:opacity-50 ${FOCUS}`;
 const SECONDARY_BUTTON = `min-h-[44px] px-lg py-sm border border-hairline rounded-lg font-button-md text-button-md text-charcoal hover:bg-soft-cloud transition-all disabled:opacity-50 ${FOCUS}`;
 const DANGER_BUTTON = `min-h-[44px] px-lg py-sm bg-error text-white rounded-lg font-button-md text-button-md hover:opacity-90 transition-all disabled:opacity-50 ${FOCUS}`;
 const LINK_BUTTON = `min-h-[44px] px-md font-label-sm text-label-sm hover:underline uppercase ${FOCUS}`;
@@ -29,8 +20,6 @@ const INPUT =
   'w-full min-h-[44px] px-md py-sm bg-canvas border border-hairline rounded-lg text-ink font-body-md focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none';
 
 export function FamilyPage() {
-  const [searchParams] = useSearchParams();
-  const redirect = safeAuthorizeRedirect(searchParams.get('redirect'));
   const { user } = useAuth();
   const [data, setData] = useState<MyFamily | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -64,27 +53,6 @@ export function FamilyPage() {
     }
   }
 
-  /** After an answer to an invitation, the sign-in the user came from goes on. */
-  function continueAfterAnswer() {
-    if (redirect) {
-      window.location.href = redirect;
-    }
-  }
-
-  async function answer(
-    invitation: ReceivedInvitation,
-    action: 'accept' | 'decline',
-  ) {
-    const done = await run(() =>
-      action === 'accept'
-        ? apiClient.acceptFamilyInvitation(invitation.id)
-        : apiClient.declineFamilyInvitation(invitation.id),
-    );
-    if (done) {
-      continueAfterAnswer();
-    }
-  }
-
   if (!data) {
     return (
       <main className="max-w-3xl mx-auto px-margin-mobile md:px-margin-desktop py-xxl">
@@ -99,7 +67,7 @@ export function FamilyPage() {
     );
   }
 
-  const { family, invitations } = data;
+  const { family } = data;
 
   return (
     <main className="max-w-3xl mx-auto px-margin-mobile md:px-margin-desktop py-xxl flex flex-col gap-xl">
@@ -118,88 +86,23 @@ export function FamilyPage() {
         </p>
       )}
 
-      {invitations.length > 0 && (
-        <section
-          aria-labelledby="received-title"
-          className="flex flex-col gap-md"
-        >
-          <h2
-            id="received-title"
-            className="font-body-strong text-body-strong text-ink"
-          >
-            {invitations.length > 1 ? 'Invitations reçues' : 'Invitation reçue'}
-          </h2>
-          <ul className="flex flex-col gap-md">
-            {invitations.map((invitation) => (
-              <li
-                key={invitation.id}
-                className="bg-canvas border border-primary rounded-xl p-lg flex flex-col gap-md"
-              >
-                <p className="font-body-md text-body-md text-ink">
-                  <strong>{invitation.invitedBy}</strong> t'invite à rejoindre
-                  la famille <strong>{invitation.familyName}</strong>, en tant
-                  qu'{roleSentence(invitation.role)}.
-                </p>
-                <p className="font-caption text-caption text-mute">
-                  {invitation.role === 'adult'
-                    ? 'Tu pourras ouvrir les applications de la famille.'
-                    : "Tu pourras ouvrir les applications de la famille. Le responsable de la famille pourra t'aider."}{' '}
-                  Invitation : {expiryLabel(invitation.expiresAt)}.
-                </p>
-                {family && (
-                  <p className="font-caption text-caption text-mute">
-                    Tu fais déjà partie de la famille {family.name}. Pour
-                    accepter, quitte d'abord ta famille actuelle.
-                  </p>
-                )}
-                <div className="flex flex-col sm:flex-row gap-md">
-                  <button
-                    type="button"
-                    disabled={busy || family !== null}
-                    onClick={() => void answer(invitation, 'accept')}
-                    className={`${PRIMARY_BUTTON} flex-1`}
-                  >
-                    Rejoindre la famille
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void answer(invitation, 'decline')}
-                    className={`${SECONDARY_BUTTON} flex-1`}
-                  >
-                    Non merci
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
       {family ? (
         <FamilyDetails
           family={family}
           currentUserId={user?.id ?? ''}
+          isAdmin={user?.isAdmin ?? false}
           busy={busy}
           run={run}
         />
       ) : (
-        invitations.length === 0 && (
-          <div className="bg-canvas border border-hairline rounded-xl p-xl text-center">
-            <p className="font-body-strong text-body-strong text-ink">
-              Tu ne fais partie d'aucune famille pour le moment.
-            </p>
-            <p className="font-caption text-caption text-mute mt-xs">
-              Quand quelqu'un t'invitera, tu verras l'invitation ici.
-            </p>
-          </div>
-        )
-      )}
-
-      {redirect && invitations.length === 0 && (
-        <a href={redirect} className={`${PRIMARY_BUTTON} text-center`}>
-          Continuer vers l'application
-        </a>
+        <div className="bg-canvas border border-hairline rounded-xl p-xl text-center">
+          <p className="font-body-strong text-body-strong text-ink">
+            Tu ne fais partie d'aucune famille pour le moment.
+          </p>
+          <p className="font-caption text-caption text-mute mt-xs">
+            Demande à l'administrateur de t'ajouter à une famille.
+          </p>
+        </div>
       )}
     </main>
   );
@@ -208,11 +111,13 @@ export function FamilyPage() {
 function FamilyDetails({
   family,
   currentUserId,
+  isAdmin,
   busy,
   run,
 }: {
   family: FamilyView;
   currentUserId: string;
+  isAdmin: boolean;
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<boolean>;
 }) {
@@ -298,7 +203,7 @@ function FamilyDetails({
         </div>
       </section>
 
-      {isOwner && <InviteSection family={family} busy={busy} run={run} />}
+      {isOwner && <AddPeopleNote isAdmin={isAdmin} />}
 
       <section
         aria-labelledby="apps-title"
@@ -395,7 +300,7 @@ function FamilyDetails({
         <Modal title="Quitter la famille ?" onClose={() => setLeaving(false)}>
           <p className="font-body-md text-body-md text-mute">
             Tu ne pourras plus ouvrir les applications de la famille{' '}
-            {family.name}, sauf si on t'invite de nouveau.
+            {family.name}, sauf si l'administrateur t'y ajoute de nouveau.
           </p>
           <div className="flex gap-md">
             <button
@@ -489,145 +394,23 @@ function MemberRow({
   );
 }
 
-function InviteSection({
-  family,
-  busy,
-  run,
-}: {
-  family: FamilyView;
-  busy: boolean;
-  run: (action: () => Promise<void>) => Promise<boolean>;
-}) {
-  const [email, setEmail] = useState('');
-  const [name, setName] = useState('');
-  const [role, setRole] = useState<AssignableRole>('adult');
-  const [sentTo, setSentTo] = useState<string | null>(null);
-  const pending: SentInvitation[] = family.pendingInvitations ?? [];
-
-  async function invite(event: FormEvent) {
-    event.preventDefault();
-    const address = email.trim();
-    const done = await run(async () => {
-      await apiClient.inviteToFamily({
-        email: address,
-        name: name.trim(),
-        role,
-      });
-    });
-    if (done) {
-      setSentTo(address);
-      setEmail('');
-      setName('');
-    }
-  }
-
+function AddPeopleNote({ isAdmin }: { isAdmin: boolean }) {
   return (
-    <section
-      aria-labelledby="invite-title"
-      className="bg-canvas border border-hairline rounded-xl p-lg flex flex-col gap-lg"
-    >
-      <h2
-        id="invite-title"
-        className="font-body-strong text-body-strong text-ink"
-      >
-        Inviter quelqu'un
-      </h2>
-      <form
-        onSubmit={(event) => void invite(event)}
-        className="flex flex-col gap-md"
-      >
-        <div className="flex flex-col md:flex-row gap-md">
-          <label className="flex-1 space-y-xs">
-            <span className="font-label-sm text-label-sm text-charcoal block px-xs">
-              Adresse e-mail
-            </span>
-            <input
-              type="email"
-              value={email}
-              maxLength={254}
-              required
-              autoComplete="off"
-              onChange={(event) => setEmail(event.target.value)}
-              className={INPUT}
-            />
-          </label>
-          <label className="flex-1 space-y-xs">
-            <span className="font-label-sm text-label-sm text-charcoal block px-xs">
-              Prénom
-            </span>
-            <input
-              type="text"
-              value={name}
-              maxLength={50}
-              required
-              onChange={(event) => setName(event.target.value)}
-              className={INPUT}
-            />
-          </label>
-          <label className="space-y-xs">
-            <span className="font-label-sm text-label-sm text-charcoal block px-xs">
-              Rôle
-            </span>
-            <select
-              value={role}
-              onChange={(event) =>
-                setRole(event.target.value as AssignableRole)
-              }
-              className={`${INPUT} md:w-auto`}
-            >
-              <option value="adult">Adulte</option>
-              <option value="child">Enfant</option>
-            </select>
-          </label>
-        </div>
-        <button type="submit" disabled={busy} className={PRIMARY_BUTTON}>
-          Envoyer l'invitation
-        </button>
-        {sentTo && (
-          <p role="status" className="font-caption text-caption text-secondary">
-            Si cette adresse peut recevoir l'invitation, un e-mail part vers{' '}
-            {sentTo}. Elle sera valable 7 jours.
-          </p>
-        )}
-      </form>
-
-      {pending.length > 0 && (
-        <div>
-          <h3 className="font-label-sm text-label-sm text-mute uppercase tracking-wider mb-sm">
-            Invitations en attente
-          </h3>
-          <ul className="divide-y divide-hairline">
-            {pending.map((invitation) => (
-              <li
-                key={invitation.id}
-                className="py-md flex items-center justify-between gap-md"
-              >
-                <span className="min-w-0">
-                  <span className="block font-body-strong text-body-strong text-ink truncate">
-                    {invitation.name} · {roleLabel(invitation.role)}
-                  </span>
-                  <span className="block font-caption text-caption text-mute truncate">
-                    {invitation.email} · {expiryLabel(invitation.expiresAt)}
-                  </span>
-                </span>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() =>
-                    void run(() =>
-                      apiClient.cancelFamilyInvitation(invitation.id),
-                    )
-                  }
-                  className={`${LINK_BUTTON} text-error shrink-0`}
-                  aria-label={`Annuler l'invitation de ${invitation.name}`}
-                >
-                  Annuler
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
+    <p className="font-caption text-caption text-mute">
+      {isAdmin ? (
+        <>
+          Pour ajouter ou retirer des personnes, rends-toi dans{' '}
+          <Link
+            to="/admin/families"
+            className={`inline-flex items-center min-h-[44px] text-primary hover:underline ${FOCUS}`}
+          >
+            Familles
+          </Link>
+          .
+        </>
+      ) : (
+        "Pour ajouter quelqu'un à la famille, demande à l'administrateur."
       )}
-    </section>
+    </p>
   );
 }

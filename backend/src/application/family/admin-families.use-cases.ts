@@ -7,17 +7,18 @@ import {
 } from '@nestjs/common';
 import { ClientRepository } from '../../domain/client/client.repository';
 import { Family } from '../../domain/family/family';
-import { FamilyRole } from '../../domain/family/family-role';
+import { AssignableRole, FamilyRole } from '../../domain/family/family-role';
 import { FamilyRepository } from '../../domain/family/family.repository';
 import { UserRepository } from '../../domain/user/user.repository';
 import { ConnectionDisposal } from '../connection/connection-disposal';
 import { AccessRevocation } from '../access/access-revocation';
+import { ownerImmutable, removeFamilyMember } from './member-removal';
 
 export interface AdminFamilyView {
   id: string;
   name: string;
   ownerUserId: string;
-  memberCount: number;
+  members: { userId: string; role: FamilyRole }[];
   clientIds: string[];
 }
 
@@ -49,7 +50,7 @@ export class ListFamiliesUseCase {
         name: family.name,
         ownerUserId:
           own.find((member) => member.role === 'owner')?.userId ?? '',
-        memberCount: own.length,
+        members: own.map(({ userId, role }) => ({ userId, role })),
         clientIds: attachments
           .filter((item) => item.familyId === family.id)
           .map((item) => item.clientId),
@@ -81,18 +82,13 @@ export class CreateFamilyUseCase {
       throw new NotFoundException(`User ${input.ownerUserId} not found`);
     }
     if (!(await this.families.createWithOwner(family, input.ownerUserId))) {
-      throw new ConflictException({
-        statusCode: 409,
-        error: 'Conflict',
-        code: 'ALREADY_IN_FAMILY',
-        message: 'Cet utilisateur fait déjà partie d’une famille.',
-      });
+      throw alreadyInFamily();
     }
     return {
       id: family.id,
       name: family.name,
       ownerUserId: input.ownerUserId,
-      memberCount: 1,
+      members: [{ userId: input.ownerUserId, role: 'owner' }],
       clientIds: [],
     };
   }
@@ -108,7 +104,7 @@ export class DissolveFamilyUseCase {
 
   /**
    * The family's provider connections are revoked at the provider first (best effort: a provider
-   * that is down never blocks the dissolution). Members, invitations, attachments and connections
+   * that is down never blocks the dissolution). Members, attachments and connections
    * then go (database cascade); the refresh tokens and webhooks follow, only for members who keep
    * no other access.
    */
@@ -186,4 +182,82 @@ export class ListClientFamilyAccessUseCase {
       }),
     );
   }
+}
+
+@Injectable()
+export class AddOrChangeFamilyMemberUseCase {
+  constructor(
+    private readonly families: FamilyRepository,
+    private readonly users: UserRepository,
+  ) {}
+
+  /**
+   * Adds the user, or changes the role of a member of THIS family (idempotent). No webhook: like
+   * an attachment, the access is given at once and services reconcile within 15 minutes. A family
+   * dissolved right after the add leaves a membership nobody can use: the next refresh is refused.
+   */
+  async execute(
+    familyId: string,
+    userId: string,
+    role: AssignableRole,
+  ): Promise<void> {
+    await requireFamily(this.families, familyId);
+    if (!(await this.users.findById(userId))) {
+      throw new NotFoundException(`User ${userId} not found`);
+    }
+    // INSERT first: the unique user id is what keeps two concurrent adds apart.
+    const outcome = await this.families.addMember(familyId, userId, role);
+    if (outcome === 'added') {
+      return;
+    }
+    if (outcome === 'missing') {
+      throw new NotFoundException('Family or user not found');
+    }
+    const current = await this.families.findMembership(userId);
+    if (!current) {
+      // Left (or was removed) between the insert and this read: nothing to decide, try again.
+      throw new ConflictException({
+        statusCode: 409,
+        error: 'Conflict',
+        code: 'MEMBERSHIP_CHANGED',
+        message: 'La famille a changé entre-temps, réessaie.',
+      });
+    }
+    if (current.familyId !== familyId) {
+      throw alreadyInFamily();
+    }
+    if (current.role === 'owner') {
+      throw ownerImmutable();
+    }
+    if (!(await this.families.setRole(familyId, userId, role))) {
+      throw new ConflictException({
+        statusCode: 409,
+        error: 'Conflict',
+        code: 'MEMBERSHIP_CHANGED',
+        message: 'La famille a changé entre-temps, réessaie.',
+      });
+    }
+  }
+}
+
+@Injectable()
+export class AdminRemoveFamilyMemberUseCase {
+  constructor(
+    private readonly families: FamilyRepository,
+    private readonly revocation: AccessRevocation,
+  ) {}
+
+  async execute(familyId: string, userId: string): Promise<void> {
+    await requireFamily(this.families, familyId);
+    await removeFamilyMember(this.families, this.revocation, familyId, userId);
+  }
+}
+
+function alreadyInFamily(): ConflictException {
+  return new ConflictException({
+    statusCode: 409,
+    error: 'Conflict',
+    code: 'ALREADY_IN_FAMILY',
+    message: 'Cet utilisateur fait déjà partie d’une famille.',
+  });
 }

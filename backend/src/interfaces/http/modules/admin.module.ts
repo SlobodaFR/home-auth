@@ -15,6 +15,8 @@ import { UpdateClientUseCase } from '../../../application/admin/update-client.us
 import { UpdateUserUseCase } from '../../../application/admin/update-user.use-case';
 import {
   AttachClientUseCase,
+  AddOrChangeFamilyMemberUseCase,
+  AdminRemoveFamilyMemberUseCase,
   CreateFamilyUseCase,
   DetachClientUseCase,
   DissolveFamilyUseCase,
@@ -56,6 +58,8 @@ import { AdminUsersController } from '../controllers/admin-users.controller';
     RegenerateWebhookSecretUseCase,
     ListFamiliesUseCase,
     CreateFamilyUseCase,
+    AddOrChangeFamilyMemberUseCase,
+    AdminRemoveFamilyMemberUseCase,
     DissolveFamilyUseCase,
     AttachClientUseCase,
     DetachClientUseCase,

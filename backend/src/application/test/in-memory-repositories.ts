@@ -23,11 +23,6 @@ import { ClientRepository } from '../../domain/client/client.repository';
 import { ClientAccess } from '../../domain/client-access/client-access';
 import { ClientAccessRepository } from '../../domain/client-access/client-access.repository';
 import { Family } from '../../domain/family/family';
-import { FamilyInvitation } from '../../domain/family/family-invitation';
-import {
-  AcceptOutcome,
-  FamilyInvitationRepository,
-} from '../../domain/family/family-invitation.repository';
 import { FamilyMember } from '../../domain/family/family-member';
 import {
   ClientAttachment,
@@ -562,6 +557,21 @@ export class InMemoryFamilyRepository extends FamilyRepository {
     return [...this.members];
   }
 
+  async addMember(
+    familyId: string,
+    userId: string,
+    role: AssignableRole,
+  ): Promise<'added' | 'taken' | 'missing'> {
+    if (!this.families.has(familyId)) {
+      return 'missing';
+    }
+    if (this.members.some((member) => member.userId === userId)) {
+      return 'taken';
+    }
+    this.members.push(FamilyMember.create({ familyId, userId, role }));
+    return 'added';
+  }
+
   async setRole(
     familyId: string,
     userId: string,
@@ -659,122 +669,5 @@ export class InMemoryFamilyRepository extends FamilyRepository {
         this.members.splice(i, 1);
       }
     }
-  }
-}
-
-export class InMemoryFamilyInvitationRepository extends FamilyInvitationRepository {
-  readonly invitations = new Map<string, FamilyInvitation>();
-
-  constructor(private readonly families: InMemoryFamilyRepository) {
-    super();
-  }
-
-  private setStatus(
-    id: string,
-    status: 'accepted' | 'declined' | 'cancelled',
-  ): void {
-    const stored = this.invitations.get(id);
-    if (stored) {
-      this.invitations.set(
-        id,
-        FamilyInvitation.fromPersistence({ ...stored.toProps(), status }),
-      );
-    }
-  }
-
-  async replacePending(invitation: FamilyInvitation): Promise<void> {
-    for (const stored of this.invitations.values()) {
-      if (
-        stored.familyId === invitation.familyId &&
-        stored.email === invitation.email &&
-        stored.status === 'pending'
-      ) {
-        this.setStatus(stored.id, 'cancelled');
-      }
-    }
-    this.invitations.set(invitation.id, invitation);
-  }
-
-  async findById(id: string): Promise<FamilyInvitation | null> {
-    return this.invitations.get(id) ?? null;
-  }
-
-  async findPendingByFamily(
-    familyId: string,
-    now: Date,
-  ): Promise<FamilyInvitation[]> {
-    return [...this.invitations.values()]
-      .filter((item) => item.familyId === familyId && item.isPending(now))
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-  }
-
-  async findPendingByEmail(
-    email: string,
-    now: Date,
-  ): Promise<FamilyInvitation[]> {
-    return [...this.invitations.values()]
-      .filter((item) => item.email === email && item.isPending(now))
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-  }
-
-  async countCreatedSince(familyId: string, since: Date): Promise<number> {
-    return [...this.invitations.values()].filter(
-      (item) =>
-        item.familyId === familyId &&
-        item.createdAt.getTime() >= since.getTime(),
-    ).length;
-  }
-
-  async cancel(id: string, familyId: string): Promise<boolean> {
-    const stored = this.invitations.get(id);
-    if (stored?.familyId !== familyId || stored.status !== 'pending') {
-      return false;
-    }
-    this.setStatus(id, 'cancelled');
-    return true;
-  }
-
-  async decline(id: string, now: Date): Promise<boolean> {
-    const stored = this.invitations.get(id);
-    if (!stored?.isPending(now)) {
-      return false;
-    }
-    this.setStatus(id, 'declined');
-    return true;
-  }
-
-  async accept(
-    invitation: FamilyInvitation,
-    userId: string,
-    now: Date,
-  ): Promise<AcceptOutcome> {
-    if (await this.families.findMembership(userId)) {
-      return 'already_member';
-    }
-    const stored = this.invitations.get(invitation.id);
-    if (!stored?.isPending(now)) {
-      return 'unavailable';
-    }
-    this.setStatus(invitation.id, 'accepted');
-    this.families.members.push(
-      FamilyMember.create({
-        familyId: stored.familyId,
-        userId,
-        role: stored.role,
-      }),
-    );
-    return 'accepted';
-  }
-
-  async purge(now: Date): Promise<number> {
-    const cutoff = now.getTime() - 24 * 60 * 60 * 1000;
-    let removed = 0;
-    for (const [id, item] of this.invitations) {
-      if (item.createdAt.getTime() < cutoff && !item.isPending(now)) {
-        this.invitations.delete(id);
-        removed++;
-      }
-    }
-    return removed;
   }
 }

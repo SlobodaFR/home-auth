@@ -1,10 +1,4 @@
 import { Module } from '@nestjs/common';
-import {
-  AcceptInvitationUseCase,
-  CancelInvitationUseCase,
-  DeclineInvitationUseCase,
-  InviteMemberUseCase,
-} from '../../../application/family/family-invitations.use-cases';
 import { GetMyFamilyUseCase } from '../../../application/family/get-my-family.use-case';
 import {
   ChangeMemberRoleUseCase,
@@ -19,13 +13,9 @@ import { FamiliesController } from '../controllers/families.controller';
   providers: [
     GetMyFamilyUseCase,
     RenameFamilyUseCase,
-    InviteMemberUseCase,
-    CancelInvitationUseCase,
     ChangeMemberRoleUseCase,
     RemoveMemberUseCase,
     LeaveFamilyUseCase,
-    AcceptInvitationUseCase,
-    DeclineInvitationUseCase,
   ],
 })
 export class FamiliesModule {}

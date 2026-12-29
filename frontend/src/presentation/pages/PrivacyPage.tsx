@@ -131,9 +131,8 @@ export function PrivacyPage() {
           <p>
             Ce service garde l'adresse e-mail, le nom, la photo si tu en ajoutes
             une, le pays et la langue s'ils sont renseignés, la famille et le
-            rôle de chaque membre. Une invitation garde l'adresse e-mail et le
-            prénom de la personne invitée. Un cookie garde la session
-            ouverte&nbsp;; aucun cookie ne sert au suivi publicitaire.
+            rôle de chaque membre. Un cookie garde la session ouverte&nbsp;;
+            aucun cookie ne sert au suivi publicitaire.
           </p>
           <p>
             L'application Famille garde le nom, le rôle et la couleur de chaque
@@ -143,9 +142,8 @@ export function PrivacyPage() {
             le monde&nbsp;».
           </p>
           <p>
-            Les liens de connexion et les invitations sont effacés après leur
-            expiration. Le compte est gardé jusqu'à ce que tu en demandes la
-            suppression.
+            Les liens de connexion sont effacés après leur expiration. Le compte
+            est gardé jusqu'à ce que tu en demandes la suppression.
           </p>
         </Section>
 
@@ -157,9 +155,8 @@ export function PrivacyPage() {
               les sauvegardes.
             </li>
             <li>
-              Les e-mails de connexion et d'invitation sont envoyés par Resend,
-              qui reçoit l'adresse, et pour une invitation les noms de la
-              famille et des personnes concernées.
+              Les e-mails de connexion sont envoyés par Resend, qui reçoit
+              l'adresse du destinataire.
             </li>
             <li>L'accès à l'application Famille passe par Cloudflare.</li>
             <li>

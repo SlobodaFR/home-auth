@@ -53,42 +53,28 @@ export interface FamilyMemberView {
   role: FamilyRole;
 }
 
-export interface SentInvitation {
-  id: string;
-  email: string;
-  name: string;
-  role: AssignableRole;
-  expiresAt: string;
-}
-
-export interface ReceivedInvitation {
-  id: string;
-  familyName: string;
-  invitedBy: string;
-  role: AssignableRole;
-  expiresAt: string;
-}
-
 export interface FamilyView {
   id: string;
   name: string;
   myRole: FamilyRole;
   members: FamilyMemberView[];
-  /** Only for the owner. */
-  pendingInvitations?: SentInvitation[];
   apps: { name: string; url: string }[];
 }
 
 export interface MyFamily {
   family: FamilyView | null;
-  invitations: ReceivedInvitation[];
+}
+
+export interface AdminFamilyMember {
+  userId: string;
+  role: FamilyRole;
 }
 
 export interface AdminFamily {
   id: string;
   name: string;
   ownerUserId: string;
-  memberCount: number;
+  members: AdminFamilyMember[];
   clientIds: string[];
 }
 
@@ -115,6 +101,7 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly code?: string,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -129,11 +116,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       body && typeof body === 'object' && 'message' in body
         ? body.message
         : null;
+    const code =
+      body && typeof body === 'object' && 'code' in body ? body.code : null;
     throw new ApiError(
       typeof message === 'string'
         ? message
         : `Request to ${path} failed (${response.status})`,
       response.status,
+      typeof code === 'string' ? code : undefined,
     );
   }
   if (response.status === 204) {
@@ -265,20 +255,6 @@ export const apiClient = {
     return sendJson('/families/mine', 'PATCH', { name });
   },
 
-  inviteToFamily(payload: {
-    email: string;
-    name: string;
-    role: AssignableRole;
-  }): Promise<SentInvitation> {
-    return sendJson('/families/mine/invitations', 'POST', payload);
-  },
-
-  async cancelFamilyInvitation(id: string): Promise<void> {
-    await request(`/families/mine/invitations/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-    });
-  },
-
   changeFamilyMemberRole(
     userId: string,
     role: AssignableRole,
@@ -300,18 +276,6 @@ export const apiClient = {
     await request('/families/mine/leave', { method: 'POST' });
   },
 
-  async acceptFamilyInvitation(id: string): Promise<void> {
-    await request(`/families/invitations/${encodeURIComponent(id)}/accept`, {
-      method: 'POST',
-    });
-  },
-
-  async declineFamilyInvitation(id: string): Promise<void> {
-    await request(`/families/invitations/${encodeURIComponent(id)}/decline`, {
-      method: 'POST',
-    });
-  },
-
   fetchAdminFamilies(): Promise<AdminFamily[]> {
     return request<AdminFamily[]>('/admin/families');
   },
@@ -321,6 +285,29 @@ export const apiClient = {
     ownerUserId: string;
   }): Promise<AdminFamily> {
     return sendJson('/admin/families', 'POST', payload);
+  },
+
+  /** Adds the account to the family, or changes its role when it is already a member. */
+  async setFamilyMember(
+    familyId: string,
+    userId: string,
+    role: AssignableRole,
+  ): Promise<void> {
+    await sendJson(
+      `/admin/families/${encodeURIComponent(familyId)}/members/${encodeURIComponent(userId)}`,
+      'PUT',
+      { role },
+    );
+  },
+
+  async removeAdminFamilyMember(
+    familyId: string,
+    userId: string,
+  ): Promise<void> {
+    await request(
+      `/admin/families/${encodeURIComponent(familyId)}/members/${encodeURIComponent(userId)}`,
+      { method: 'DELETE' },
+    );
   },
 
   async dissolveFamily(id: string): Promise<void> {

@@ -11,24 +11,29 @@ export function roleLabel(role: FamilyRole): string {
   return ROLE_LABELS[role];
 }
 
-/** "en tant qu'adulte" / "en tant qu'enfant": the words an invited child reads. */
-export function roleSentence(role: AssignableRole): string {
-  return role === 'adult' ? 'adulte' : 'enfant';
+/** Accounts that belong to no family at all: the only ones an admin can add to one. */
+export function freeAccounts<T extends { id: string }>(
+  users: T[],
+  families: { members: { userId: string }[] }[],
+): T[] {
+  const taken = new Set(
+    families.flatMap((family) => family.members.map((m) => m.userId)),
+  );
+  return users.filter((user) => !taken.has(user.id));
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+const ROLE_ORDER: Record<FamilyRole, number> = { owner: 0, adult: 1, child: 2 };
 
-/** Remaining validity in plain words ("encore 6 jours", "expire aujourd'hui"). */
-export function expiryLabel(expiresAt: string, now: Date = new Date()): string {
-  const left = new Date(expiresAt).getTime() - now.getTime();
-  if (left <= 0) {
-    return 'expirée';
-  }
-  const days = Math.ceil(left / DAY_MS);
-  if (days <= 1) {
-    return "expire aujourd'hui";
-  }
-  return `encore ${days.toString()} jours`;
+/** The owner first, then adults, then children; by name within a role. */
+export function sortMembers<T extends { userId: string; role: FamilyRole }>(
+  members: T[],
+  nameOf: (userId: string) => string,
+): T[] {
+  return [...members].sort(
+    (a, b) =>
+      ROLE_ORDER[a.role] - ROLE_ORDER[b.role] ||
+      nameOf(a.userId).localeCompare(nameOf(b.userId), 'fr'),
+  );
 }
 
 /** Plain French for what the server refused, without leaking its (English) wording. */
@@ -37,17 +42,28 @@ export function familyErrorMessage(error: unknown): string {
     error instanceof Error && 'status' in error
       ? (error as { status: unknown }).status
       : null;
+  const code =
+    error instanceof Error && 'code' in error
+      ? (error as { code: unknown }).code
+      : null;
+  if (code === 'ALREADY_IN_FAMILY') {
+    return "Ce compte fait déjà partie d'une autre famille.";
+  }
+  if (code === 'OWNER_IMMUTABLE') {
+    return 'Le responsable de la famille ne peut être ni modifié ni retiré.';
+  }
+  if (code === 'MEMBERSHIP_CHANGED') {
+    return 'La famille a changé entre-temps. Réessaie.';
+  }
   switch (status) {
     case 403:
       return "Tu n'as pas le droit de faire ça.";
     case 404:
-      return "Cette invitation n'existe plus ou n'est plus valable.";
+      return "Cette famille ou ce compte n'existe plus.";
     case 409:
-      return "Ce n'est pas possible : la limite est atteinte ou le responsable ne peut pas être modifié.";
+      return "Ce n'est pas possible pour le moment.";
     case 503:
       return "La connexion à Google n'est pas disponible pour le moment.";
-    case 429:
-      return "Trop d'invitations envoyées aujourd'hui. Réessaie demain.";
     default:
       return 'Un problème est survenu. Réessaie dans un instant.';
   }

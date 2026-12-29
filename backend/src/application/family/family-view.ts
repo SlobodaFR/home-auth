@@ -1,33 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { ClientRepository } from '../../domain/client/client.repository';
-import { FamilyInvitationRepository } from '../../domain/family/family-invitation.repository';
 import { FamilyRole } from '../../domain/family/family-role';
 import { FamilyRepository } from '../../domain/family/family.repository';
 import { UserRepository } from '../../domain/user/user.repository';
-
-export interface PendingInvitationView {
-  id: string;
-  email: string;
-  name: string;
-  role: 'adult' | 'child';
-  expiresAt: Date;
-}
-
-export interface ReceivedInvitationView {
-  id: string;
-  familyName: string;
-  invitedBy: string;
-  role: 'adult' | 'child';
-  expiresAt: Date;
-}
 
 export interface FamilyView {
   id: string;
   name: string;
   myRole: FamilyRole;
   members: { userId: string; name: string; role: FamilyRole }[];
-  /** Only for the owner. */
-  pendingInvitations?: PendingInvitationView[];
   apps: { name: string; url: string }[];
 }
 
@@ -38,7 +19,6 @@ const ROLE_ORDER: Record<FamilyRole, number> = { owner: 0, adult: 1, child: 2 };
 export class FamilyViewBuilder {
   constructor(
     private readonly families: FamilyRepository,
-    private readonly invitations: FamilyInvitationRepository,
     private readonly users: UserRepository,
     private readonly clients: ClientRepository,
   ) {}
@@ -60,25 +40,13 @@ export class FamilyViewBuilder {
         ROLE_ORDER[a.role] - ROLE_ORDER[b.role] ||
         a.name.localeCompare(b.name, 'fr'),
     );
-    const view: FamilyView = {
+    return {
       id: family.id,
       name: family.name,
       myRole,
       members,
       apps: await this.apps(familyId),
     };
-    if (myRole === 'owner') {
-      view.pendingInvitations = (
-        await this.invitations.findPendingByFamily(familyId, new Date())
-      ).map((invitation) => ({
-        id: invitation.id,
-        email: invitation.email,
-        name: invitation.name,
-        role: invitation.role,
-        expiresAt: invitation.expiresAt,
-      }));
-    }
-    return view;
   }
 
   private async apps(

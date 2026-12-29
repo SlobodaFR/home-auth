@@ -23,49 +23,45 @@ describe('apiClient families', () => {
   });
 
   it('reads my family with the session cookie', async () => {
-    const fetchMock = respond(200, { family: null, invitations: [] });
+    const fetchMock = respond(200, { family: null });
 
-    expect(await apiClient.fetchMyFamily()).toEqual({
-      family: null,
-      invitations: [],
-    });
+    expect(await apiClient.fetchMyFamily()).toEqual({ family: null });
 
     const { path, init } = lastCall(fetchMock);
     expect(path).toBe('/families/mine');
     expect(init.credentials).toBe('include');
   });
 
-  it('invites with a JSON body', async () => {
-    const fetchMock = respond(201, { id: 'i1' });
-
-    await apiClient.inviteToFamily({
-      email: 'a@example.com',
-      name: 'Léa',
-      role: 'child',
-    });
-
-    const { path, init } = lastCall(fetchMock);
-    expect(path).toBe('/families/mine/invitations');
-    expect(init.method).toBe('POST');
-    expect(JSON.parse(init.body as string)).toEqual({
-      email: 'a@example.com',
-      name: 'Léa',
-      role: 'child',
-    });
-  });
-
-  it.each([
-    ['acceptFamilyInvitation', 'POST', '/families/invitations/i%2F1/accept'],
-    ['declineFamilyInvitation', 'POST', '/families/invitations/i%2F1/decline'],
-    ['cancelFamilyInvitation', 'DELETE', '/families/mine/invitations/i%2F1'],
-  ] as const)('%s encodes the id', async (method, verb, expected) => {
+  it('adds or re-roles a member with PUT and a JSON role', async () => {
     const fetchMock = respond(204);
 
-    await apiClient[method]('i/1');
+    await apiClient.setFamilyMember('f/1', 'u 1', 'child');
 
     const { path, init } = lastCall(fetchMock);
-    expect(path).toBe(expected);
-    expect(init.method).toBe(verb);
+    expect(path).toBe('/admin/families/f%2F1/members/u%201');
+    expect(init.method).toBe('PUT');
+    expect(JSON.parse(init.body as string)).toEqual({ role: 'child' });
+  });
+
+  it('removes a member as admin with DELETE', async () => {
+    const fetchMock = respond(204);
+
+    await apiClient.removeAdminFamilyMember('f1', 'u 1');
+
+    const { path, init } = lastCall(fetchMock);
+    expect(path).toBe('/admin/families/f1/members/u%201');
+    expect(init.method).toBe('DELETE');
+  });
+
+  it('surfaces the error code of a 409', async () => {
+    respond(409, { code: 'ALREADY_IN_FAMILY', message: 'x' });
+
+    const error = await apiClient
+      .setFamilyMember('f1', 'u1', 'adult')
+      .catch((e: unknown) => e);
+
+    expect((error as ApiError).status).toBe(409);
+    expect((error as ApiError).code).toBe('ALREADY_IN_FAMILY');
   });
 
   it('leaves the family and removes a member', async () => {

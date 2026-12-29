@@ -13,7 +13,6 @@ import { SessionService } from '../domain/auth/session.service';
 import { TokenService } from '../domain/auth/token.service';
 import { ClientRepository } from '../domain/client/client.repository';
 import { ClientAccessRepository } from '../domain/client-access/client-access.repository';
-import { FamilyInvitationRepository } from '../domain/family/family-invitation.repository';
 import { FamilyRepository } from '../domain/family/family.repository';
 import { AvatarStorage } from '../domain/shared/avatar-storage';
 import { EmailSender } from '../domain/shared/email-sender';
@@ -35,7 +34,6 @@ import { ENTITIES } from './persistence/entities';
 import { TypeOrmAuthorizationCodeRepository } from './persistence/repositories/typeorm-authorization-code.repository';
 import { TypeOrmClientAccessRepository } from './persistence/repositories/typeorm-client-access.repository';
 import { TypeOrmClientRepository } from './persistence/repositories/typeorm-client.repository';
-import { TypeOrmFamilyInvitationRepository } from './persistence/repositories/typeorm-family-invitation.repository';
 import { TypeOrmFamilyRepository } from './persistence/repositories/typeorm-family.repository';
 import { TypeOrmMagicLinkTokenRepository } from './persistence/repositories/typeorm-magic-link-token.repository';
 import { TypeOrmRefreshTokenRepository } from './persistence/repositories/typeorm-refresh-token.repository';
@@ -77,10 +75,6 @@ import { HttpWebhookNotifier } from './webhook/http-webhook-notifier';
       useClass: TypeOrmMagicLinkTokenRepository,
     },
     { provide: FamilyRepository, useClass: TypeOrmFamilyRepository },
-    {
-      provide: FamilyInvitationRepository,
-      useClass: TypeOrmFamilyInvitationRepository,
-    },
     { provide: TokenService, useClass: JwksTokenService },
     { provide: SessionService, useClass: JwtSessionService },
     { provide: EmailSender, useClass: ResendEmailSender },
@@ -113,7 +107,6 @@ import { HttpWebhookNotifier } from './webhook/http-webhook-notifier';
     ClientRepository,
     ClientAccessRepository,
     FamilyRepository,
-    FamilyInvitationRepository,
     EffectiveClientAccess,
     AccessRevocation,
     FamilyViewBuilder,
