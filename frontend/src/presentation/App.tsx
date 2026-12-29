@@ -10,6 +10,7 @@ import { AuthErrorPage } from './pages/AuthErrorPage';
 import { FamilyPage } from './pages/FamilyPage';
 import { LogoutConfirmPage } from './pages/LogoutConfirmPage';
 import { LoginPage } from './pages/LoginPage';
+import { PrivacyPage } from './pages/PrivacyPage';
 import { ProfilePage } from './pages/ProfilePage';
 
 export default function App() {
@@ -19,6 +20,7 @@ export default function App() {
       <Route path="/auth/callback" element={<AuthCallbackPage />} />
       <Route path="/logout/confirm" element={<LogoutConfirmPage />} />
       <Route path="/error" element={<AuthErrorPage />} />
+      <Route path="/confidentialite" element={<PrivacyPage />} />
       <Route
         path="/"
         element={

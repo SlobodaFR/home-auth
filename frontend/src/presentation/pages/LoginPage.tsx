@@ -1,5 +1,5 @@
 import { FormEvent, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { apiClient } from '../../infrastructure/api-client';
 
 export function LoginPage() {
@@ -119,6 +119,14 @@ export function LoginPage() {
             </div>
           )}
         </div>
+        <p className="mt-md text-center">
+          <Link
+            to="/confidentialite"
+            className="inline-flex items-center min-h-[44px] font-caption text-caption text-mute underline hover:text-ink focus-visible:ring-2 focus-visible:ring-primary outline-none"
+          >
+            Confidentialité
+          </Link>
+        </p>
       </div>
     </main>
   );

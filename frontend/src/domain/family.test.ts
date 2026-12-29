@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  connectionStatusLabel,
   expiryLabel,
   familyErrorMessage,
+  googleNoticeFromParam,
   roleLabel,
   roleSentence,
 } from './family';
@@ -45,5 +47,34 @@ describe('familyErrorMessage', () => {
       familyErrorMessage(new ApiError('Family not found', 404)),
     ).not.toContain('Family');
     expect(familyErrorMessage(new Error('boom'))).toContain('Un problème');
+  });
+});
+
+describe('Google connection helpers', () => {
+  it('says each status in words', () => {
+    expect(connectionStatusLabel('disconnected')).toBe('Pas encore relié');
+    expect(connectionStatusLabel('connected')).toBe('Relié');
+    expect(connectionStatusLabel('expired')).toBe(
+      "À relier de nouveau (l'accès a expiré)",
+    );
+    expect(connectionStatusLabel('disabled')).toBe(
+      'Pas disponible pour le moment',
+    );
+  });
+
+  it('turns the callback parameter into a notice', () => {
+    expect(googleNoticeFromParam('ok')?.kind).toBe('success');
+    expect(googleNoticeFromParam('failed')).toEqual({
+      kind: 'error',
+      message: "La liaison avec Google n'a pas abouti. Rien n'a été changé.",
+    });
+    expect(googleNoticeFromParam(null)).toBeNull();
+    expect(googleNoticeFromParam('<b>x</b>')).toBeNull();
+  });
+
+  it('explains a disabled provider', () => {
+    expect(
+      familyErrorMessage(Object.assign(new Error('x'), { status: 503 })),
+    ).toContain('pas disponible');
   });
 });

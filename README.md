@@ -41,19 +41,20 @@ npm run build         # build frontend puis backend (copie le frontend dans back
 
 Voir [`backend/.env.example`](backend/.env.example) pour la liste complète. Points clés :
 
-| Variable                                    | Rôle                                                                                                                                                                                               |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ADMIN_EMAIL`                               | Email de l'administrateur initial (bootstrap si `users` est vide)                                                                                                                                  |
-| `AUTH_BASE_URL`                             | URL publique du service (liens magiques, JWKS). Une origine sans chemin : elle donne le claim `iss` des access tokens                                                                              |
-| `FRONTEND_URL`                              | URL du SPA (redirections `/login`, `/error`). CORS n'est ouvert qu'à cette origine, et seulement si elle diffère de `AUTH_BASE_URL`. Obligatoire en production, en `https`, comme `AUTH_BASE_URL`  |
-| `RESEND_API_KEY`, `EMAIL_FROM`              | Envoi des liens magiques par email                                                                                                                                                                 |
-| `PSEUDONYM_SECRET`                          | Obligatoire en production (≥ 32 octets, `openssl rand -hex 32`) : pseudonymes des emails dans les logs et des utilisateurs dans la télémétrie. Le changer re-clé tous les pseudonymes              |
-| `POSTHOG_API_KEY`, `POSTHOG_HOST`           | Télémétrie anonyme vers PostHog (cloud EU par défaut). Sans clé, désactivée. Dans le projet PostHog, activer **Discard client IP data** : c'est ce réglage qui garantit qu'aucune IP n'est stockée |
-| `FEATURES_OFREP_URL`, `FEATURES_API_KEY`    | Feature flags home-features (voir [Feature flags](#feature-flags-home-features)). Absentes : flags désactivés, défaut du code                                                                      |
-| `JWT_PRIVATE_KEY_B64`, `JWT_PUBLIC_KEY_B64` | Paire RSA (PEM encodé en base64, une ligne) pour signer les JWT. Absentes : paire du volume, générée et persistée si besoin. Voir [Clés de signature JWT](#clés-de-signature-jwt)                  |
-| `JWT_PRIVATE_KEY`, `JWT_PUBLIC_KEY`         | Idem en PEM brut ou avec des `\n` littéraux (ne pas combiner avec les `*_B64`)                                                                                                                     |
-| `DATABASE_PATH`                             | Chemin du fichier SQLite                                                                                                                                                                           |
-| `MINIO_*`, `AVATARS_PREFIX`                 | Réplication Litestream + stockage des avatars sur MinIO                                                                                                                                            |
+| Variable                                                                 | Rôle                                                                                                                                                                                               |
+| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ADMIN_EMAIL`                                                            | Email de l'administrateur initial (bootstrap si `users` est vide)                                                                                                                                  |
+| `AUTH_BASE_URL`                                                          | URL publique du service (liens magiques, JWKS). Une origine sans chemin : elle donne le claim `iss` des access tokens                                                                              |
+| `FRONTEND_URL`                                                           | URL du SPA (redirections `/login`, `/error`). CORS n'est ouvert qu'à cette origine, et seulement si elle diffère de `AUTH_BASE_URL`. Obligatoire en production, en `https`, comme `AUTH_BASE_URL`  |
+| `RESEND_API_KEY`, `EMAIL_FROM`                                           | Envoi des liens magiques par email                                                                                                                                                                 |
+| `PSEUDONYM_SECRET`                                                       | Obligatoire en production (≥ 32 octets, `openssl rand -hex 32`) : pseudonymes des emails dans les logs et des utilisateurs dans la télémétrie. Le changer re-clé tous les pseudonymes              |
+| `POSTHOG_API_KEY`, `POSTHOG_HOST`                                        | Télémétrie anonyme vers PostHog (cloud EU par défaut). Sans clé, désactivée. Dans le projet PostHog, activer **Discard client IP data** : c'est ce réglage qui garantit qu'aucune IP n'est stockée |
+| `FEATURES_OFREP_URL`, `FEATURES_API_KEY`                                 | Feature flags home-features (voir [Feature flags](#feature-flags-home-features)). Absentes : flags désactivés, défaut du code                                                                      |
+| `CONNECTIONS_ENCRYPTION_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Connexion Google des familles, tout ou rien. Absentes : Google désactivé, le service démarre normalement. Voir [Connexion Google](#connexion-google-agendas-des-familles)                          |
+| `JWT_PRIVATE_KEY_B64`, `JWT_PUBLIC_KEY_B64`                              | Paire RSA (PEM encodé en base64, une ligne) pour signer les JWT. Absentes : paire du volume, générée et persistée si besoin. Voir [Clés de signature JWT](#clés-de-signature-jwt)                  |
+| `JWT_PRIVATE_KEY`, `JWT_PUBLIC_KEY`                                      | Idem en PEM brut ou avec des `\n` littéraux (ne pas combiner avec les `*_B64`)                                                                                                                     |
+| `DATABASE_PATH`                                                          | Chemin du fichier SQLite                                                                                                                                                                           |
+| `MINIO_*`, `AVATARS_PREFIX`                                              | Réplication Litestream + stockage des avatars sur MinIO                                                                                                                                            |
 
 ## Clés de signature JWT
 
@@ -184,6 +185,69 @@ services home-* le recopient tel quel.
 | `auth-refresh-reuse-revocation` | `false`        | Réutilisation d'un refresh token après la fenêtre de grâce, ou d'un code d'autorisation : la famille est supprimée |
 | `auth-rp-initiated-logout`      | `false`        | `GET /logout` et `POST /auth/rp-logout` actifs (déconnexion initiée par un service, PC10) ; sinon `404`            |
 
+## Connexion Google (agendas des familles)
+
+> **Avant de fusionner** : `1password/load-secrets-action` échoue quand un champ référencé n'existe pas :
+> tant que les champs `AUTH_CONNECTIONS_ENCRYPTION_KEY`, `AUTH_GOOGLE_CLIENT_ID` et
+> `AUTH_GOOGLE_CLIENT_SECRET` n'existent pas dans l'item 1Password `thomassloboda_home_secrets` (coffre
+> `TECH`), la fusion sur `main` casse le déploiement en production. Les créer d'abord (valeur vide
+> acceptée : Google reste alors désactivé et le service démarre normalement ; la clé se génère avec
+> `openssl rand -hex 32`).
+
+Le responsable ou un adulte d'une famille relie le compte Google de la famille depuis `/famille`.
+home-auth garde le jeton de renouvellement chiffré et rend, aux seuls clients autorisés, un jeton
+d'accès de courte durée en **lecture et écriture des événements** (liste des agendas en lecture seule : portées
+`calendar.calendarlist.readonly` et `calendar.events`). Le jeton de renouvellement ne sort
+jamais de home-auth : ni par l'API, ni dans un journal ou la télémétrie.
+
+**Conséquence assumée : le `client_secret` d'un client autorisé (`google-calendar.events`) et rattaché à une
+famille permet désormais de lire les agendas Google de cette famille et d'en créer, modifier ou supprimer les événements.**
+
+### Configuration (tout ou rien)
+
+| Variable                     | Rôle                                                                     |
+| ---------------------------- | ------------------------------------------------------------------------ |
+| `CONNECTIONS_ENCRYPTION_KEY` | 64 caractères hexadécimaux (`openssl rand -hex 32`) : chiffre les jetons |
+| `GOOGLE_CLIENT_ID`           | ID client OAuth de type « Application Web » (Google Cloud)               |
+| `GOOGLE_CLIENT_SECRET`       | Secret de ce client OAuth                                                |
+
+- Les trois absentes (une valeur vide compte comme absente) : connexion Google **désactivée**. Le service
+  démarre normalement, `GET /connections` rend `disabled` et les autres routes Google rendent
+  `503 CONNECTIONS_DISABLED`.
+- Une seule des deux variables Google, Google sans `CONNECTIONS_ENCRYPTION_KEY`, ou une clé mal formée :
+  le service **refuse de démarrer**.
+- Développement seulement (refusées en production) : `GOOGLE_OAUTH_AUTH_URL`, `GOOGLE_OAUTH_TOKEN_URL` et
+  `GOOGLE_OAUTH_REVOKE_URL` remplacent les adresses de Google. `tools/fake-google/server.mjs` est un faux
+  serveur Google pour le travail local (voir son README) ; il n'est pas dans l'image Docker.
+- Perdre `CONNECTIONS_ENCRYPTION_KEY` oblige à relier de nouveau les comptes Google, rien d'autre. Tant que ce n'est pas fait, `POST /connections/google/token` répond 502 (`PROVIDER_UNAVAILABLE`) et l'état reste « relié » : un responsable de famille doit alors cliquer sur « Délier » puis « Relier ».
+
+### Créer le client OAuth dans Google Cloud
+
+1. Créer (ou choisir) un projet dans la console Google Cloud et y activer l'**API Google Agenda**.
+2. Écran de consentement OAuth : type d'utilisateur **Externe**, puis ajouter les deux portées
+   `https://www.googleapis.com/auth/calendar.calendarlist.readonly` et
+   `https://www.googleapis.com/auth/calendar.events`.
+3. **Publier l'application** : Google exige d'abord, dans « Branding », l'adresse de la page d'accueil
+   (`<AUTH_BASE_URL>`) et celle de la politique de confidentialité (`<AUTH_BASE_URL>/confidentialite`, page
+   publique à tenir à jour avec le code). Passer ensuite l'état à « En production ». Sinon le jeton de renouvellement expire
+   au bout de 7 jours. L'application reste non vérifiée, avec une limite de 100 utilisateurs, ce qui suffit
+   ici.
+4. Identifiants > Créer des identifiants > **ID client OAuth**, type « Application Web ». URI de
+   redirection autorisé, exactement `<AUTH_BASE_URL>/connections/google/callback`
+   (ex. `https://auth.sloboda.fr/connections/google/callback`).
+5. Copier l'ID client et le secret dans l'item 1Password `thomassloboda_home_secrets`
+   (`AUTH_GOOGLE_CLIENT_ID`, `AUTH_GOOGLE_CLIENT_SECRET`), avec `AUTH_CONNECTIONS_ENCRYPTION_KEY`.
+
+### Règles du service appelant
+
+Un service qui utilise les agendas (`POST /connections/google/token`, voir [API](#connexions-google)) doit :
+
+- garder le jeton d'accès en mémoire, hors des journaux ;
+- redemander un jeton à chaque lecture (home-auth le sert depuis sa mémoire) ;
+- vider ce qu'il a lu si le `connection_id` change, ou sur `404` ou `409` ;
+- garder sa dernière copie sur `502` (ou si home-auth est injoignable) ;
+- traiter `503 CONNECTIONS_DISABLED` comme un `502`.
+
 ## Base de données
 
 Le schéma est géré par des migrations TypeORM, jouées au démarrage (`migrationsRun`) ; `synchronize` est désactivé.
@@ -193,7 +257,7 @@ npm run migration:generate --workspace=backend -- src/infrastructure/persistence
 npm run migration:show --workspace=backend
 ```
 
-Les tables des familles (`families`, `family_members`, `family_invitations`, `client_families`) sont
+Les tables des familles (`families`, `family_members`, `family_invitations`, `client_families`, `connections`, `client_connections`) sont
 purement additives : aucune colonne n'est ajoutée à une table existante (l'image précédente, qui ignore
 ces tables, passe encore le contrôle de schéma au démarrage). Les suppressions en cascade reposent sur
 `PRAGMA foreign_keys`, activé à la connexion.
@@ -293,6 +357,38 @@ est : l'appartenance ou le rattachement, puis ses refresh tokens pour ce client,
 terminées ou expirées sont purgées par la tâche de purge. Après connexion, la page de callback propose
 d'abord l'invitation (`/famille`) avant de suivre `redirect` (toujours limité à `/authorize?...`).
 
+### Connexions Google
+
+Session de l'utilisateur, requêtes de même origine :
+
+- `GET /connections` (tout membre d'une famille) — `[{ "provider": "google", "status": "disconnected" | "connected" | "expired" | "disabled" }]` ; `404 NOT_IN_FAMILY` sans famille
+- `POST /connections/google/start` (responsable ou adulte) — `{ "url" }` : l'interface y navigue (Google). `403` pour un enfant, `503 CONNECTIONS_DISABLED`
+- `GET /connections/google/callback` — retour de Google, `302` vers `/famille?google=ok` ou `/famille?google=failed`
+- `DELETE /connections/google` (responsable ou adulte) — révoque chez Google (au mieux) puis supprime la connexion, `204`
+
+Service à service :
+
+- `POST /connections/google/token` — `{ "client_id", "client_secret", "family_id" }` → `200 { "access_token", "expires_at", "connection_id" }`, `Cache-Control: no-store`. Le client doit avoir l'autorisation `google-calendar.events` et être rattaché à la famille.
+
+| Réponse                    | Cas                                                                                              |
+| -------------------------- | ------------------------------------------------------------------------------------------------ |
+| `401`                      | identifiants invalides (vérifiés même pour un client inconnu)                                    |
+| `403 CONNECTION_FORBIDDEN` | client sans `google-calendar.events`                                                             |
+| `404 NOT_CONNECTED`        | famille inconnue ou non rattachée au client, ou pas de connexion (même réponse)                  |
+| `409 CONNECTION_EXPIRED`   | Google a refusé le jeton (`invalid_grant`) : la connexion passe à `expired`                      |
+| `502 PROVIDER_UNAVAILABLE` | Google injoignable ou en erreur : rien n'est changé en base                                      |
+| `503 CONNECTIONS_DISABLED` | fournisseur désactivé (variables absentes)                                                       |
+| `429`                      | 60 appels par minute et par client (après vérification des identifiants ; avant : limite par IP) |
+
+Relier de nouveau remplace la connexion et change son `connection_id`. Règles du service appelant :
+voir [Connexion Google](#connexion-google-agendas-des-familles).
+
+Administration : `GET /admin/clients/:id/connections` (`string[]` des autorisations),
+`PUT` / `DELETE /admin/clients/:id/connections/:capability` (`204`, idempotents ; `capability` vaut
+`google-calendar.events` pour l'instant).
+
+La dissolution d'une famille révoque d'abord la connexion Google chez Google (au mieux), puis la supprime.
+
 ## Contrat des access tokens
 
 JWT RS256 signé par la clé publiée sur `/.well-known/jwks.json`, valable 15 min :
@@ -367,6 +463,11 @@ sinon, réponse inchangée), `Cache-Control: no-store`, `401` si les identifiant
 pour se réconcilier (au démarrage puis toutes les 15 min) quand un webhook a été perdu. Un membre
 ré-ajouté n'est donc vu qu'au prochain passage (≤ 15 min). `/token` (code et refresh) refuse désormais
 un utilisateur qui n'a plus accès au client (401, sans consommer le code ni le jeton).
+
+**Conséquence assumée : le `client_secret` d'un client autorisé (`google-calendar.events`) et rattaché à une
+famille permet désormais de lire les agendas Google de cette famille et d'en créer, modifier ou supprimer les événements** (voir
+[Connexion Google](#connexion-google-agendas-des-familles)). Ce secret ne se limite donc plus au flux OAuth2
+et à `/clients/members` : le garder hors des journaux et de tout code client.
 
 ### Signature (contrat PC7)
 

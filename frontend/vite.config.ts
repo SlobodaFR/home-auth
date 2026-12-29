@@ -13,6 +13,7 @@ export default defineConfig({
       '/avatars': 'http://localhost:3000',
       '/admin': 'http://localhost:3000',
       '/families': 'http://localhost:3000',
+      '/connections': 'http://localhost:3000',
       '/.well-known': 'http://localhost:3000',
     },
   },

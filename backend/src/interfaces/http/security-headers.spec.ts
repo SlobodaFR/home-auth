@@ -100,6 +100,22 @@ describe('security headers', () => {
   });
 
   // Swagger UI relies on inline scripts.
+  // Linking Google is a top-level navigation out (window.location) and a top-level GET back.
+  // Neither is restricted by the CSP (no navigate-to; form-action/connect-src only), and the
+  // no-referrer policy does not matter to the return: the SameSite=Lax linking cookie and the
+  // session cookie are sent on a cross-site top-level GET, and `state` carries the proof.
+  it('lets the Google redirect flow work: no navigation restriction, Referer not needed', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/ping')
+      .expect(200);
+    const csp = response.headers['content-security-policy'];
+
+    expect(csp).not.toContain('navigate-to');
+    expect(csp).toContain("form-action 'self'");
+    expect(csp).toContain("connect-src 'self'");
+    expect(csp).not.toMatch(/connect-src[^;]*google/);
+  });
+
   it('does not apply the strict CSP to /docs', async () => {
     const response = await request(app.getHttpServer())
       .get('/docs')

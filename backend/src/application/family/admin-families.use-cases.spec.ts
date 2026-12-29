@@ -2,7 +2,7 @@ import { ConflictException, NotFoundException } from '@nestjs/common';
 import { ClientAccess } from '../../domain/client-access/client-access';
 import { Family } from '../../domain/family/family';
 import { FamilyInvitation } from '../../domain/family/family-invitation';
-import { familyHarness } from '../test/family-harness';
+import { connectionHarness } from '../test/connection-harness';
 import {
   AttachClientUseCase,
   CreateFamilyUseCase,
@@ -13,12 +13,12 @@ import {
 } from './admin-families.use-cases';
 
 async function setup() {
-  const h = await familyHarness();
+  const h = await connectionHarness();
   return {
     h,
     list: new ListFamiliesUseCase(h.families),
     create: new CreateFamilyUseCase(h.families, h.users),
-    dissolve: new DissolveFamilyUseCase(h.families, h.revocation),
+    dissolve: new DissolveFamilyUseCase(h.families, h.revocation, h.disposal),
     attach: new AttachClientUseCase(h.families, h.clients),
     detach: new DetachClientUseCase(h.families, h.clients, h.revocation),
     listAccess: new ListClientFamilyAccessUseCase(h.families, h.clients),

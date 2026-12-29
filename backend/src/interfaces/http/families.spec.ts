@@ -27,7 +27,8 @@ import {
   RemoveMemberUseCase,
   RenameFamilyUseCase,
 } from '../../application/family/manage-family.use-cases';
-import { familyHarness } from '../../application/test/family-harness';
+import { connectionHarness } from '../../application/test/connection-harness';
+import { ConnectionDisposal } from '../../application/connection/connection-disposal';
 import { ClientRepository } from '../../domain/client/client.repository';
 import { FamilyInvitationRepository } from '../../domain/family/family-invitation.repository';
 import { FamilyRepository } from '../../domain/family/family.repository';
@@ -59,7 +60,7 @@ class HeaderSession implements CanActivate {
 }
 
 async function createApp() {
-  const h = await familyHarness();
+  const h = await connectionHarness();
   const moduleRef = await Test.createTestingModule({
     controllers: [FamiliesController, AdminFamiliesController],
     providers: [
@@ -85,6 +86,7 @@ async function createApp() {
       { provide: EmailSender, useValue: h.emailSender },
       { provide: FamilyViewBuilder, useValue: h.viewBuilder },
       { provide: AccessRevocation, useValue: h.revocation },
+      { provide: ConnectionDisposal, useValue: h.disposal },
       { provide: EffectiveClientAccess, useValue: h.clientAccess },
       SameOriginGuard,
       {
@@ -127,7 +129,7 @@ async function expectStatus(req: request.Test, status: number) {
 
 describe('families HTTP', () => {
   let app: NestExpressApplication;
-  let h: Awaited<ReturnType<typeof familyHarness>>;
+  let h: Awaited<ReturnType<typeof connectionHarness>>;
 
   beforeEach(async () => {
     ({ app, h } = await createApp());

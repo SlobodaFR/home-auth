@@ -17,6 +17,7 @@ export const API_ROUTES = [
   '/avatars{/*path}',
   '/admin{/*path}',
   '/families{/*path}',
+  '/connections{/*path}',
   '/healthz',
   '/version',
 ];

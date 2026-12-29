@@ -17,6 +17,7 @@ import {
   apiClient,
 } from '../../infrastructure/api-client';
 import { useAuth } from '../auth/AuthProvider';
+import { ConnectionsSection } from '../components/ConnectionsSection';
 import { Modal } from '../components/Modal';
 
 const FOCUS = 'focus-visible:ring-2 focus-visible:ring-primary outline-none';
@@ -336,6 +337,8 @@ function FamilyDetails({
           </ul>
         )}
       </section>
+
+      <ConnectionsSection role={family.myRole} />
 
       {family.myRole === 'adult' && (
         <div>
