@@ -107,6 +107,17 @@ npm run build          # build:frontend + build:backend
 - Pas d'ajout par e-mail : seul l'administrateur ajoute un compte existant à une famille (page `/gestion/familles`, un compte sans famille uniquement).
 - Une page du frontend ne porte jamais un préfixe de l'API (`API_ROUTES`) : au rechargement, le serveur répondrait du JSON. Pages d'administration sous `/gestion/…`, à lister dans `api-routes.spec.ts`.
 - Tables des connexions (`connections`, `client_connections`) additives, comme celles des familles.
+- Compte Google personnel (`member_connections`, tout membre, enfant compris) : table à part, clé étrangère
+  `user_id` vers `family_members(user_id)` en `ON DELETE CASCADE` (quitter, retrait ou dissolution la supprime ;
+  le rôle ne change que par `UPDATE`). Lue **avant** la suppression de l'appartenance. Routes `/connections/mine`,
+  `/connections/google/mine{/start}` ; retour `/famille?google=…&account=mine`. Personne d'autre n'y touche par l'API.
+- `POST /connections/google/token` : `user_id` facultatif (absent = compte de la famille ; présent = compte
+  personnel de ce membre, la réponse porte aussi `user_id`). Limite : 120 appels par minute et par client.
+- Révocation chez Google : seulement s'il ne reste aucune autre connexion Google dans home-auth (famille ou
+  personnelle, celles que l'opération supprime exclues), car elle coupe tous les jetons du compte. L'interface et
+  `/confidentialite` disent que l'accès peut rester listé chez Google.
+- Case admin d'un client : « Lire les agendas Google des familles rattachées et de leurs membres, et en gérer les
+  événements ». Le `client_secret` d'un client autorisé lit donc aussi les agendas personnels des membres.
 - Jeton de renouvellement chiffré en AES-256-GCM : jamais dans l'API, un log, la télémétrie ni un message d'erreur.
 - Droits Google : liste des agendas en lecture, événements en lecture et écriture. L'autorisation d'un client
   (`google-calendar.events`) donne tout ce qui a été accordé : pas de client « lecture seule ».

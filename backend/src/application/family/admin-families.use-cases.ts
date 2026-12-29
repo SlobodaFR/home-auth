@@ -245,11 +245,18 @@ export class AdminRemoveFamilyMemberUseCase {
   constructor(
     private readonly families: FamilyRepository,
     private readonly revocation: AccessRevocation,
+    private readonly connectionDisposal: ConnectionDisposal,
   ) {}
 
   async execute(familyId: string, userId: string): Promise<void> {
     await requireFamily(this.families, familyId);
-    await removeFamilyMember(this.families, this.revocation, familyId, userId);
+    await removeFamilyMember(
+      this.families,
+      this.revocation,
+      this.connectionDisposal,
+      familyId,
+      userId,
+    );
   }
 }
 

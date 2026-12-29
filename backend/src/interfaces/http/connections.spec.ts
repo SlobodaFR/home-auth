@@ -14,8 +14,10 @@ import {
 import {
   CompleteGoogleLinkUseCase,
   ListConnectionsUseCase,
+  ListMyConnectionsUseCase,
   StartGoogleLinkUseCase,
   UnlinkGoogleUseCase,
+  UnlinkMyGoogleUseCase,
 } from '../../application/connection/google-connection.use-cases';
 import { GoogleTokenUseCase } from '../../application/connection/google-token.use-case';
 import {
@@ -49,6 +51,8 @@ async function createApp() {
       { provide: StartGoogleLinkUseCase, useValue: h.start },
       { provide: CompleteGoogleLinkUseCase, useValue: h.complete },
       { provide: UnlinkGoogleUseCase, useValue: h.unlink },
+      { provide: ListMyConnectionsUseCase, useValue: h.listMine },
+      { provide: UnlinkMyGoogleUseCase, useValue: h.unlinkMine },
       { provide: GoogleTokenUseCase, useValue: h.token },
       {
         provide: ResolveSessionUseCase,
@@ -176,6 +180,125 @@ describe('connections HTTP', () => {
       );
 
       expect(response.body.code).toBe('CONNECTIONS_DISABLED');
+    });
+  });
+
+  describe('own account', () => {
+    it('GET /connections/mine: any member, own status only, never cached', async () => {
+      await h.seedMine('child');
+      const response = await request(app.getHttpServer())
+        .get('/connections/mine')
+        .set('x-user', 'child')
+        .expect(200);
+
+      expect(response.body).toEqual([
+        { provider: 'google', status: 'connected' },
+      ]);
+      expect(response.headers['cache-control']).toBe('no-store');
+      const other = await request(app.getHttpServer())
+        .get('/connections/mine')
+        .set('x-user', 'owner')
+        .expect(200);
+      expect(other.body).toEqual([
+        { provider: 'google', status: 'disconnected' },
+      ]);
+    });
+
+    it('start is open to a child, refused cross-site, 404 outside a family, 503 when off', async () => {
+      const ok = await post('/connections/google/mine/start', 'child');
+      const statuses = [
+        ok.status,
+        (await post('/connections/google/mine/start', 'child', 'same-site'))
+          .status,
+        (await post('/connections/google/mine/start', 'outsider')).status,
+      ];
+      h.google.enabled = false;
+      statuses.push(
+        (await post('/connections/google/mine/start', 'child')).status,
+      );
+
+      expect(statuses).toEqual([200, 403, 404, 503]);
+      expect(String(ok.headers['set-cookie'])).toMatch(/^auth_link=/);
+    });
+
+    it('the return of a personal link redirects with account=mine and writes only the member row', async () => {
+      const start = await post('/connections/google/mine/start', 'child');
+      const cookie = String(start.headers['set-cookie']).split(';')[0];
+      const state = new URL(start.body.url as string).searchParams.get(
+        'state',
+      )!;
+
+      const response = await request(app.getHttpServer())
+        .get('/connections/google/callback')
+        .query({ code: 'c', state })
+        .set('Cookie', [cookie, 'auth_session=child'])
+        .expect(302);
+
+      expect(response.headers.location).toBe(
+        'https://auth.sloboda.fr/famille?google=ok&account=mine',
+      );
+      expect(h.memberConnections.rows.size).toBe(1);
+      expect(h.connections.rows.size).toBe(0);
+    });
+
+    it('a failed personal return keeps account=mine', async () => {
+      const start = await post('/connections/google/mine/start', 'child');
+      const cookie = String(start.headers['set-cookie']).split(';')[0];
+
+      const response = await request(app.getHttpServer())
+        .get('/connections/google/callback')
+        .query({ error: 'access_denied' })
+        .set('Cookie', [cookie, 'auth_session=child'])
+        .expect(302);
+
+      expect(response.headers.location).toBe(
+        'https://auth.sloboda.fr/famille?google=failed&account=mine',
+      );
+    });
+
+    it('DELETE /connections/google/mine: any member, idempotent, only their own, refused cross-site, 503 when off', async () => {
+      await h.seedMine('child');
+      await h.seedMine('adult');
+      const del = (user: string, site = 'same-origin') =>
+        request(app.getHttpServer())
+          .delete('/connections/google/mine')
+          .set('x-user', user)
+          .set('Sec-Fetch-Site', site);
+
+      const statuses = [
+        (await del('child', 'same-site')).status,
+        (await del('child')).status,
+        (await del('child')).status,
+      ];
+      h.google.enabled = false;
+      statuses.push((await del('adult')).status);
+
+      expect(statuses).toEqual([403, 204, 204, 503]);
+      expect(h.memberConnections.rows.size).toBe(1);
+    });
+
+    it('the token route takes an optional user_id and echoes it; a non-member is the same 404', async () => {
+      await h.seedMine('child');
+      const call = (body: object) =>
+        request(app.getHttpServer())
+          .post('/connections/google/token')
+          .send({
+            client_id: 'app',
+            client_secret: 's3cret',
+            family_id: 'f1',
+            ...body,
+          });
+
+      const ok = await call({ user_id: 'child' }).expect(200);
+      const statuses = [
+        (await call({ user_id: 'ghost' })).status,
+        (await call({ user_id: 'adult' })).status,
+        (await call({ user_id: 42 })).status,
+        (await call({ user_id: '' })).status,
+      ];
+
+      expect(ok.body).toMatchObject({ user_id: 'child' });
+      expect(statuses).toEqual([404, 404, 400, 400]);
     });
   });
 

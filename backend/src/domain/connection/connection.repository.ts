@@ -12,4 +12,6 @@ export abstract class ConnectionRepository {
   /** Only if the row still has this id and is `connected`: false when it was replaced or deleted meanwhile. */
   abstract markExpired(id: string): Promise<boolean>;
   abstract delete(id: string): Promise<void>;
+  /** How many connections exist apart from these ids. */
+  abstract countExcept(ids: readonly string[]): Promise<number>;
 }

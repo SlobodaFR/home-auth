@@ -188,16 +188,20 @@ describe('GoogleTokenUseCase', () => {
       );
     });
 
-    it('429 after 60 calls a minute for one client', async () => {
-      const { h, call } = await setup();
-      await h.seed();
+    it(
+      '429 after 120 calls a minute for one client',
+      { timeout: 30_000 },
+      async () => {
+        const { h, call } = await setup();
+        await h.seed();
 
-      for (let i = 0; i < 60; i += 1) {
-        await call();
-      }
+        for (let i = 0; i < 120; i += 1) {
+          await call();
+        }
 
-      expect(await failure(call())).toMatchObject({ status: 429 });
-    });
+        expect(await failure(call())).toMatchObject({ status: 429 });
+      },
+    );
   });
 
   describe('a refresh that started before a change', () => {

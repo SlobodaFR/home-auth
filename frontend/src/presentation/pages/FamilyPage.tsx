@@ -244,6 +244,7 @@ function FamilyDetails({
       </section>
 
       <ConnectionsSection role={family.myRole} />
+      <ConnectionsSection role={family.myRole} scope="mine" />
 
       {family.myRole === 'adult' && (
         <div>

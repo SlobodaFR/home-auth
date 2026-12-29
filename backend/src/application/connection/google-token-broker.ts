@@ -1,6 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Connection } from '../../domain/connection/connection';
 import { ConnectionRepository } from '../../domain/connection/connection.repository';
+import { MemberConnection } from '../../domain/connection/member-connection';
+import { MemberConnectionRepository } from '../../domain/connection/member-connection.repository';
 import {
   GoogleOAuth,
   ProviderGrantRevoked,
@@ -22,6 +24,12 @@ export interface IssuedAccessToken {
 
 /** What a sealed refresh token is bound to: the connection and the provider. */
 export const secretAad = (connectionId: string) => `${connectionId}:google`;
+/** A member's own connection: a secret can never pass from one table to the other. */
+export const memberSecretAad = (connectionId: string) =>
+  `${connectionId}:google:mine`;
+
+/** The family's connection or a member's own: what the broker serves tokens for. */
+export type AnyConnection = Connection | MemberConnection;
 
 /**
  * Hands out Google access tokens for a connection: memory first, otherwise ONE refresh at a time
@@ -38,11 +46,12 @@ export class GoogleTokenBroker {
 
   constructor(
     private readonly connections: ConnectionRepository,
+    private readonly memberConnections: MemberConnectionRepository,
     private readonly google: GoogleOAuth,
     private readonly secretBox: SecretBox,
   ) {}
 
-  async accessTokenFor(connection: Connection): Promise<IssuedAccessToken> {
+  async accessTokenFor(connection: AnyConnection): Promise<IssuedAccessToken> {
     if (connection.status === 'expired') {
       throw connectionExpired();
     }
@@ -65,12 +74,12 @@ export class GoogleTokenBroker {
     this.cache.delete(connectionId);
   }
 
-  private async refresh(connection: Connection): Promise<IssuedAccessToken> {
+  private async refresh(connection: AnyConnection): Promise<IssuedAccessToken> {
     let refreshToken: string;
     try {
       refreshToken = this.secretBox.decrypt(
         connection.encryptedSecret,
-        secretAad(connection.id),
+        this.aadOf(connection),
       );
     } catch {
       // Wrong key or damaged value: an operator problem, not the provider's.
@@ -87,16 +96,16 @@ export class GoogleTokenBroker {
     } catch (error: unknown) {
       if (error instanceof ProviderGrantRevoked) {
         // Conditional on the id: a replaced or deleted connection is left alone.
-        await this.connections.markExpired(connection.id);
+        await this.markExpired(connection);
         this.evict(connection.id);
-        if (await this.connections.findById(connection.id)) {
+        if (await this.findById(connection)) {
           throw connectionExpired();
         }
         throw await this.goneError(connection);
       }
       throw providerUnavailable();
     }
-    const current = await this.connections.findById(connection.id);
+    const current = await this.findById(connection);
     if (!current) {
       throw await this.goneError(connection);
     }
@@ -107,16 +116,35 @@ export class GoogleTokenBroker {
     return issued;
   }
 
+  private aadOf(connection: AnyConnection): string {
+    return connection instanceof MemberConnection
+      ? memberSecretAad(connection.id)
+      : secretAad(connection.id);
+  }
+
+  private findById(connection: AnyConnection): Promise<AnyConnection | null> {
+    return connection instanceof MemberConnection
+      ? this.memberConnections.findById(connection.id)
+      : this.connections.findById(connection.id);
+  }
+
+  private markExpired(connection: AnyConnection): Promise<boolean> {
+    return connection instanceof MemberConnection
+      ? this.memberConnections.markExpired(connection.id)
+      : this.connections.markExpired(connection.id);
+  }
+
   /**
-   * The connection this call started with no longer exists. With a newer one for the family the
-   * account is still connected: 502 so callers keep their last copy and pick the new connection
-   * up on their next call. Otherwise it is really gone: 404.
+   * The connection this call started with no longer exists. With a newer one for the same family
+   * (or, for a personal connection, the same MEMBER) the account is still connected: 502 so callers
+   * keep their last copy and pick the new connection up on their next call. Otherwise it is
+   * really gone: 404.
    */
-  private async goneError(gone: Connection) {
-    const newer = await this.connections.findByFamily(
-      gone.familyId,
-      gone.provider,
-    );
+  private async goneError(gone: AnyConnection) {
+    const newer =
+      gone instanceof MemberConnection
+        ? await this.memberConnections.findByUser(gone.userId, gone.provider)
+        : await this.connections.findByFamily(gone.familyId, gone.provider);
     return newer ? providerUnavailable() : notConnected();
   }
 }

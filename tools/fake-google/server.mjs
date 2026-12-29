@@ -74,7 +74,9 @@ function authPage(url, res) {
   if (q.get('code_challenge_method') !== 'S256')
     problems.push('code_challenge_method');
   if (q.get('access_type') !== 'offline') problems.push('access_type');
-  if (q.get('prompt') !== 'consent') problems.push('prompt');
+  const prompts = (q.get('prompt') ?? '').split(' ');
+  if (!prompts.includes('consent') || !prompts.includes('select_account'))
+    problems.push('prompt');
   if (problems.length > 0) {
     return html(
       res,

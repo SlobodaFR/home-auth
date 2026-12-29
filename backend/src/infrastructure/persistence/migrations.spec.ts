@@ -11,6 +11,8 @@ import { AddRefreshTokenFamilies1794800000000 } from './migrations/1794800000000
 import { AddTokenReuseMarkers1794900000000 } from './migrations/1794900000000-AddTokenReuseMarkers';
 import { AddFamilies1795000000000 } from './migrations/1795000000000-AddFamilies';
 import { SchemaGuard } from './schema-guard';
+import { ConnectionOrmEntity } from './entities/connection.orm-entity';
+import { ClientConnectionOrmEntity } from './entities/client-connection.orm-entity';
 import { ClientFamilyOrmEntity } from './entities/client-family.orm-entity';
 import { FamilyInvitationOrmEntity } from '../../test-support/previous-release-entities';
 import { FamilyMemberOrmEntity } from './entities/family-member.orm-entity';
@@ -273,6 +275,7 @@ describe('database migrations', () => {
       'AddFamilies1795000000000',
       'AddConnections1795100000000',
       'ClearFamilyInvitations1795200000000',
+      'AddMemberConnections1795300000000',
     ]);
     expect(
       await migrated.query(
@@ -735,6 +738,136 @@ describe('database migrations', () => {
       await expect(
         new SchemaGuard(rolledBack).onModuleInit(),
       ).resolves.toBeUndefined();
+      await rolledBack.destroy();
+    });
+  });
+
+  describe('member connections (additive, bound to the membership)', () => {
+    // The entity set of release 2.6.1: everything but the new table.
+    const RELEASE_2_6_1_ENTITIES = [
+      UserOrmEntity,
+      ClientOrmEntity,
+      ClientAccessOrmEntity,
+      AuthorizationCodeOrmEntity,
+      RefreshTokenOrmEntity,
+      MagicLinkTokenOrmEntity,
+      FamilyOrmEntity,
+      FamilyMemberOrmEntity,
+      ClientFamilyOrmEntity,
+      ConnectionOrmEntity,
+      ClientConnectionOrmEntity,
+    ];
+
+    async function seeded(): Promise<DataSource> {
+      const ds = dataSource(':memory:');
+      await ds.initialize();
+      await ds.runMigrations();
+      for (const id of ['u1', 'u2']) {
+        await ds.query(
+          "INSERT INTO users (id, email, name, is_admin, created_at) VALUES (?, ?, 'X', 0, datetime('now'))",
+          [id, `${id}@example.com`],
+        );
+      }
+      await ds.query("INSERT INTO families (id, name) VALUES ('f1', 'A')");
+      await ds.query(
+        "INSERT INTO family_members (user_id, family_id, role) VALUES ('u1', 'f1', 'owner'), ('u2', 'f1', 'child')",
+      );
+      await ds.query(
+        "INSERT INTO member_connections (id, user_id, provider, status, encrypted_secret, created_at) VALUES ('m1', 'u2', 'google', 'connected', 'v1.x', datetime('now'))",
+      );
+      return ds;
+    }
+    const count = async (ds: DataSource) =>
+      (
+        await ds.query<{ n: number }[]>(
+          'SELECT COUNT(*) AS n FROM member_connections',
+        )
+      )[0].n;
+
+    it('removing the member deletes their connection, and only theirs', async () => {
+      const ds = await seeded();
+      await ds.query(
+        "INSERT INTO member_connections (id, user_id, provider, status, encrypted_secret, created_at) VALUES ('m2', 'u1', 'google', 'connected', 'v1.y', datetime('now'))",
+      );
+
+      await ds.query("DELETE FROM family_members WHERE user_id = 'u2'");
+
+      expect(await ds.query('SELECT id FROM member_connections')).toEqual([
+        { id: 'm2' },
+      ]);
+      await ds.destroy();
+    });
+
+    it('dissolving the family deletes the connections of its members', async () => {
+      const ds = await seeded();
+      await ds.query("DELETE FROM families WHERE id = 'f1'");
+      expect(await count(ds)).toBe(0);
+      await ds.destroy();
+    });
+
+    it('a role change by UPDATE keeps the connection', async () => {
+      const ds = await seeded();
+      await ds.query(
+        "UPDATE family_members SET role = 'adult' WHERE user_id = 'u2'",
+      );
+      expect(await count(ds)).toBe(1);
+      await ds.destroy();
+    });
+
+    it('enforces the foreign key (a user with no family has none) and one connection per user and provider', async () => {
+      const ds = await seeded();
+      await ds.query(
+        "INSERT INTO users (id, email, name, is_admin, created_at) VALUES ('u3', 'u3@example.com', 'X', 0, datetime('now'))",
+      );
+      await expect(
+        ds.query(
+          "INSERT INTO member_connections (id, user_id, provider, status, encrypted_secret, created_at) VALUES ('m3', 'u3', 'google', 'connected', 'x', datetime('now'))",
+        ),
+      ).rejects.toThrow(/FOREIGN KEY/);
+      await expect(
+        ds.query(
+          "INSERT INTO member_connections (id, user_id, provider, status, encrypted_secret, created_at) VALUES ('m4', 'u2', 'google', 'connected', 'x', datetime('now'))",
+        ),
+      ).rejects.toThrow(/UNIQUE/);
+      await ds.destroy();
+    });
+
+    it('adds a table only and lets the entity set of 2.6.1 start on the migrated database (cascade still plays)', async () => {
+      const file = join(mkdtempSync(join(tmpdir(), 'db-')), 'prod.sqlite');
+      const migrated = dataSource(file);
+      await migrated.initialize();
+      await migrated.runMigrations();
+      await migrated.destroy();
+
+      const rolledBack = new DataSource({
+        type: 'better-sqlite3',
+        database: file,
+        entities: RELEASE_2_6_1_ENTITIES,
+        migrations: MIGRATIONS.slice(0, -1),
+        synchronize: false,
+      });
+      await rolledBack.initialize();
+      await rolledBack.runMigrations();
+      await rolledBack.query(
+        "INSERT INTO users (id, email, name, is_admin, created_at) VALUES ('u1', 'u1@example.com', 'X', 0, datetime('now'))",
+      );
+      await rolledBack.query(
+        "INSERT INTO families (id, name) VALUES ('f1', 'A')",
+      );
+      await rolledBack.query(
+        "INSERT INTO family_members (user_id, family_id, role) VALUES ('u1', 'f1', 'owner')",
+      );
+      await rolledBack.query(
+        "INSERT INTO member_connections (id, user_id, provider, status, encrypted_secret, created_at) VALUES ('m1', 'u1', 'google', 'connected', 'x', datetime('now'))",
+      );
+
+      await expect(
+        new SchemaGuard(rolledBack).onModuleInit(),
+      ).resolves.toBeUndefined();
+      await rolledBack.query("DELETE FROM families WHERE id = 'f1'");
+      expect(
+        await rolledBack.query('SELECT id FROM member_connections'),
+      ).toEqual([]);
       await rolledBack.destroy();
     });
   });

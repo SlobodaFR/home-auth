@@ -3,6 +3,7 @@ import {
   connectionStatusLabel,
   familyErrorMessage,
   googleNoticeFromParam,
+  googleNoticeScope,
   roleLabel,
   freeAccounts,
   sortMembers,
@@ -67,6 +68,31 @@ describe('Google connection helpers', () => {
     });
     expect(googleNoticeFromParam(null)).toBeNull();
     expect(googleNoticeFromParam('<b>x</b>')).toBeNull();
+  });
+
+  it('adapts the notice to the personal account', () => {
+    expect(googleNoticeFromParam('ok', 'mine')).toEqual({
+      kind: 'success',
+      message: 'Ton compte Google Agenda est relié.',
+    });
+    expect(googleNoticeFromParam('failed', 'mine')).toEqual({
+      kind: 'error',
+      message:
+        "La liaison de ton compte Google Agenda n'a pas abouti. Rien n'a été changé.",
+    });
+    expect(googleNoticeFromParam(null, 'mine')).toBeNull();
+    expect(googleNoticeFromParam('ok', null)).toEqual(
+      googleNoticeFromParam('ok'),
+    );
+    expect(googleNoticeFromParam('ok', 'other')).toEqual(
+      googleNoticeFromParam('ok'),
+    );
+  });
+
+  it('knows which block a notice belongs to', () => {
+    expect(googleNoticeScope('mine')).toBe('mine');
+    expect(googleNoticeScope(null)).toBe('family');
+    expect(googleNoticeScope('x')).toBe('family');
   });
 
   it('explains a disabled provider', () => {

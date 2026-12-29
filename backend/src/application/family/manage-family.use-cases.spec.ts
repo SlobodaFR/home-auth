@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 import { ClientAccess } from '../../domain/client-access/client-access';
 import { Family } from '../../domain/family/family';
-import { familyHarness } from '../test/family-harness';
+import { connectionHarness } from '../test/connection-harness';
 import {
   ChangeMemberRoleUseCase,
   LeaveFamilyUseCase,
@@ -14,13 +14,13 @@ import {
 } from './manage-family.use-cases';
 
 async function setup() {
-  const h = await familyHarness();
+  const h = await connectionHarness();
   return {
     h,
     rename: new RenameFamilyUseCase(h.families, h.viewBuilder),
     changeRole: new ChangeMemberRoleUseCase(h.families, h.viewBuilder),
-    remove: new RemoveMemberUseCase(h.families, h.revocation),
-    leave: new LeaveFamilyUseCase(h.families, h.revocation),
+    remove: new RemoveMemberUseCase(h.families, h.revocation, h.disposal),
+    leave: new LeaveFamilyUseCase(h.families, h.revocation, h.disposal),
   };
 }
 

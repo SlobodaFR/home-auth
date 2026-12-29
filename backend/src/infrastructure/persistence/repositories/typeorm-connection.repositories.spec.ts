@@ -2,6 +2,7 @@ import { Test } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Client } from '../../../domain/client/client';
 import { Connection } from '../../../domain/connection/connection';
+import { MemberConnection } from '../../../domain/connection/member-connection';
 import { Family } from '../../../domain/family/family';
 import { User } from '../../../domain/user/user';
 import { serializedTypeOrmRoot } from '../../../test-support/serialized-typeorm';
@@ -10,6 +11,7 @@ import { MIGRATIONS } from '../migrations';
 import { TypeOrmClientConnectionRepository } from './typeorm-client-connection.repository';
 import { TypeOrmClientRepository } from './typeorm-client.repository';
 import { TypeOrmConnectionRepository } from './typeorm-connection.repository';
+import { TypeOrmMemberConnectionRepository } from './typeorm-member-connection.repository';
 import { TypeOrmFamilyRepository } from './typeorm-family.repository';
 import { TypeOrmUserRepository } from './typeorm-user.repository';
 
@@ -27,6 +29,7 @@ async function setup() {
     ],
     providers: [
       TypeOrmConnectionRepository,
+      TypeOrmMemberConnectionRepository,
       TypeOrmClientConnectionRepository,
       TypeOrmFamilyRepository,
       TypeOrmUserRepository,
@@ -63,6 +66,7 @@ async function setup() {
     families,
     clients: moduleRef.get(TypeOrmClientRepository),
     connections: moduleRef.get(TypeOrmConnectionRepository),
+    own: moduleRef.get(TypeOrmMemberConnectionRepository),
     permissions: moduleRef.get(TypeOrmClientConnectionRepository),
   };
 }
@@ -150,6 +154,74 @@ describe('TypeOrmClientConnectionRepository', () => {
     await clients.delete('app');
 
     expect(await permissions.list('app')).toEqual([]);
+    await moduleRef.close();
+  });
+});
+
+const mine = (id: string, userId = 'owner') =>
+  MemberConnection.create({
+    id,
+    userId,
+    provider: 'google',
+    status: 'connected',
+    encryptedSecret: `v1.${id}`,
+    createdAt: new Date(),
+  });
+
+describe('TypeOrmMemberConnectionRepository', () => {
+  it('replaces the member connection (new id), finds it by user and id', async () => {
+    const { own, moduleRef } = await setup();
+    expect(await own.replace(mine('m1'))).toBe(true);
+    expect(await own.replace(mine('m2'))).toBe(true);
+
+    expect((await own.findByUser('owner', 'google'))?.id).toBe('m2');
+    expect(await own.findById('m1')).toBeNull();
+    expect((await own.findById('m2'))?.encryptedSecret).toBe('v1.m2');
+    await moduleRef.close();
+  });
+
+  it('writes nothing for someone who is not a member (foreign key): false', async () => {
+    const { own, moduleRef } = await setup();
+
+    expect(await own.replace(mine('m1', 'nobody'))).toBe(false);
+
+    expect(await own.findById('m1')).toBeNull();
+    await moduleRef.close();
+  });
+
+  it('keeps the previous connection when the replacement is refused', async () => {
+    const { own, moduleRef } = await setup();
+    await own.replace(mine('m1'));
+
+    await own.replace(mine('m2', 'nobody'));
+
+    expect((await own.findByUser('owner', 'google'))?.id).toBe('m1');
+    await moduleRef.close();
+  });
+
+  it('marks expired only a connected row with that id, and counts the others', async () => {
+    const { own, connections, moduleRef } = await setup();
+    await own.replace(mine('m1'));
+    await connections.replace(connection('c1'));
+
+    expect(await own.markExpired('m1')).toBe(true);
+    expect(await own.markExpired('m1')).toBe(false);
+    expect(await own.markExpired('ghost')).toBe(false);
+    expect((await own.findById('m1'))?.status).toBe('expired');
+    expect(await own.countExcept([])).toBe(1);
+    expect(await own.countExcept(['m1'])).toBe(0);
+    expect(await connections.countExcept([])).toBe(1);
+    expect(await connections.countExcept(['c1'])).toBe(0);
+    await moduleRef.close();
+  });
+
+  it('the cascade: removing the membership or the family deletes it', async () => {
+    const { own, families, moduleRef } = await setup();
+    await own.replace(mine('m1'));
+
+    await families.delete('f1');
+
+    expect(await own.findById('m1')).toBeNull();
     await moduleRef.close();
   });
 });

@@ -2,6 +2,17 @@ import { Test } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AccessRevocation } from '../../application/access/access-revocation';
 import { EffectiveClientAccess } from '../../application/access/effective-client-access';
+import { randomBytes } from 'node:crypto';
+import { ConnectionDisposal } from '../../application/connection/connection-disposal';
+import { MemberConnection } from '../../domain/connection/member-connection';
+import {
+  GoogleTokenBroker,
+  memberSecretAad,
+} from '../../application/connection/google-token-broker';
+import { FakeGoogleOAuth } from '../../application/test/connection-harness';
+import { AesGcmSecretBox } from '../connections/aes-gcm-secret-box';
+import { TypeOrmConnectionRepository } from './repositories/typeorm-connection.repository';
+import { TypeOrmMemberConnectionRepository } from './repositories/typeorm-member-connection.repository';
 import { AddOrChangeFamilyMemberUseCase } from '../../application/family/admin-families.use-cases';
 import { RemoveMemberUseCase } from '../../application/family/manage-family.use-cases';
 import { RefreshTokenUseCase } from '../../application/auth/refresh-token.use-case';
@@ -64,6 +75,8 @@ async function setup() {
       TypeOrmRefreshTokenRepository,
       TypeOrmAuthorizationCodeRepository,
       TypeOrmFamilyRepository,
+      TypeOrmConnectionRepository,
+      TypeOrmMemberConnectionRepository,
     ],
   }).compile();
   const clients = moduleRef.get(TypeOrmClientRepository);
@@ -124,9 +137,22 @@ async function setup() {
     new FakeFeatureFlags(),
     clientAccess,
   );
+  const connections = moduleRef.get(TypeOrmConnectionRepository);
+  const memberConnections = moduleRef.get(TypeOrmMemberConnectionRepository);
+  const google = new FakeGoogleOAuth();
+  const secretBox = new AesGcmSecretBox(randomBytes(32));
+  const disposal = new ConnectionDisposal(
+    connections,
+    memberConnections,
+    families,
+    google,
+    secretBox,
+    new GoogleTokenBroker(connections, memberConnections, google, secretBox),
+  );
   const remove = new RemoveMemberUseCase(
     families,
     new AccessRevocation(clients, refreshTokens, notifier, clientAccess),
+    disposal,
   );
   const setMember = new AddOrChangeFamilyMemberUseCase(families, users);
   const exchange = new ExchangeCodeUseCase(
@@ -157,10 +183,36 @@ async function setup() {
     codes,
     clientAccess,
     clients,
+    memberConnections,
+    secretBox,
+    google,
   };
 }
 
 describe('removing a family member while they refresh', () => {
+  it('on real SQLite the member connection is read, cascaded away and revoked when alone', async () => {
+    const ctx = await setup();
+    await ctx.memberConnections.replace(
+      MemberConnection.create({
+        id: 'm1',
+        userId: 'kid',
+        provider: 'google',
+        status: 'connected',
+        encryptedSecret: ctx.secretBox.encrypt(
+          'REFRESH-KID',
+          memberSecretAad('m1'),
+        ),
+        createdAt: new Date(),
+      }),
+    );
+
+    await ctx.remove.execute('owner', 'kid');
+
+    expect(await ctx.memberConnections.findById('m1')).toBeNull();
+    expect(ctx.google.revoked).toEqual(['REFRESH-KID']);
+    await ctx.moduleRef.close();
+  });
+
   it('a code exchange held before storing its token loses to the removal: no login survives', async () => {
     const ctx = await setup();
     await ctx.codes.save(

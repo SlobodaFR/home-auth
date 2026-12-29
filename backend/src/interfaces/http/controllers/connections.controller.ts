@@ -24,9 +24,11 @@ import { ResolveSessionUseCase } from '../../../application/auth/resolve-session
 import {
   CompleteGoogleLinkUseCase,
   ListConnectionsUseCase,
+  ListMyConnectionsUseCase,
   LINK_COOKIE_MAX_AGE_MS,
   StartGoogleLinkUseCase,
   UnlinkGoogleUseCase,
+  UnlinkMyGoogleUseCase,
 } from '../../../application/connection/google-connection.use-cases';
 import { GoogleTokenUseCase } from '../../../application/connection/google-token.use-case';
 import { CurrentUser } from '../decorators/current-user.decorator';
@@ -48,6 +50,8 @@ export class ConnectionsController {
     private readonly listConnections: ListConnectionsUseCase,
     private readonly startLink: StartGoogleLinkUseCase,
     private readonly completeLink: CompleteGoogleLinkUseCase,
+    private readonly listMyConnections: ListMyConnectionsUseCase,
+    private readonly unlinkMyGoogle: UnlinkMyGoogleUseCase,
     private readonly unlinkGoogle: UnlinkGoogleUseCase,
     private readonly googleToken: GoogleTokenUseCase,
     private readonly resolveSession: ResolveSessionUseCase,
@@ -61,6 +65,37 @@ export class ConnectionsController {
   @ApiOperation({ summary: "Status of my family's connections (any member)" })
   list(@CurrentUser() user: SessionUser) {
     return this.listConnections.execute(user.id);
+  }
+
+  @Get('mine')
+  @UseGuards(SessionAuthGuard)
+  @ApiCookieAuth(SESSION_SECURITY_SCHEME)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Status of my own connections (any member)' })
+  listMine(@CurrentUser() user: SessionUser) {
+    return this.listMyConnections.execute(user.id);
+  }
+
+  @Post('google/mine/start')
+  @HttpCode(200)
+  @UseGuards(SameOriginGuard, SessionAuthGuard)
+  @ApiCookieAuth(SESSION_SECURITY_SCHEME)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary: 'Start linking my own Google account (any member)',
+    description:
+      "Same as /connections/google/start, for the member's personal account. Sets the sealed linking cookie and returns the URL.",
+  })
+  async startMine(
+    @CurrentUser() user: SessionUser,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<{ url: string }> {
+    const { url, cookie } = await this.startLink.execute(user.id, 'mine');
+    res.cookie(linkCookieName(), cookie, {
+      ...linkCookieOptions(),
+      maxAge: LINK_COOKIE_MAX_AGE_MS,
+    });
+    return { url };
   }
 
   @Post('google/start')
@@ -103,6 +138,7 @@ export class ConnectionsController {
     const session = await this.resolveSession.execute(
       cookies[sessionCookieName()],
     );
+    const account = this.completeLink.targetOf(cookies[linkCookieName()]);
     const outcome = await this.completeLink
       .execute({
         sessionUserId: session?.id ?? null,
@@ -119,7 +155,21 @@ export class ConnectionsController {
       this.config.get<string>('FRONTEND_URL', 'http://localhost:3000'),
     );
     target.searchParams.set('google', outcome);
+    if (account === 'mine') {
+      target.searchParams.set('account', 'mine');
+    }
     res.redirect(302, target.toString());
+  }
+
+  @Delete('google/mine')
+  @HttpCode(204)
+  @UseGuards(SameOriginGuard, SessionAuthGuard)
+  @ApiCookieAuth(SESSION_SECURITY_SCHEME)
+  @ApiOperation({
+    summary: 'Unlink my own Google account (any member, idempotent)',
+  })
+  async unlinkMine(@CurrentUser() user: SessionUser): Promise<void> {
+    await this.unlinkMyGoogle.execute(user.id);
   }
 
   @Delete('google')
@@ -144,7 +194,7 @@ export class ConnectionsController {
     summary:
       "A Google access token for a family's calendars (service to service)",
     description:
-      'Authenticated by client_id and client_secret. The client needs the google-calendar.events permission and must be attached to the family.',
+      'Authenticated by client_id and client_secret. The client needs the google-calendar.events permission and must be attached to the family. With user_id, the answer is the own account of that member (the member must belong to the family).',
   })
   @ApiResponse({ status: 200, type: GoogleTokenResponseDto })
   @ApiResponse({ status: 401, description: 'Invalid client credentials' })
@@ -159,6 +209,7 @@ export class ConnectionsController {
       clientId: dto.client_id,
       clientSecret: dto.client_secret,
       familyId: dto.family_id,
+      userId: dto.user_id,
     });
   }
 }

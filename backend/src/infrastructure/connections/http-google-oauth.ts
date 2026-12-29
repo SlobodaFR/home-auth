@@ -47,7 +47,7 @@ export class HttpGoogleOAuth extends GoogleOAuth {
       code_challenge: input.codeChallenge,
       code_challenge_method: 'S256',
       access_type: 'offline',
-      prompt: 'consent',
+      prompt: 'consent select_account',
     }).toString();
     return url.toString();
   }

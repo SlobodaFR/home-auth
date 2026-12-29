@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Not, Repository } from 'typeorm';
 import {
   Connection,
   ConnectionProvider,
@@ -64,6 +64,12 @@ export class TypeOrmConnectionRepository extends ConnectionRepository {
 
   async delete(id: string): Promise<void> {
     await this.repository.delete({ id });
+  }
+
+  countExcept(ids: readonly string[]): Promise<number> {
+    return ids.length === 0
+      ? this.repository.count()
+      : this.repository.count({ where: { id: Not(In([...ids])) } });
   }
 }
 
