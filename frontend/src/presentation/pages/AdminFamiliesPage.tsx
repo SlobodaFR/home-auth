@@ -477,7 +477,7 @@ function FamilyCard({
           <p className="font-caption text-caption text-mute mt-sm">
             Aucun compte sans famille à ajouter. Crée-en un dans{' '}
             <Link
-              to="/admin/users"
+              to="/gestion/utilisateurs"
               className={`inline-flex items-center min-h-[44px] text-primary hover:underline ${FOCUS}`}
             >
               Utilisateurs

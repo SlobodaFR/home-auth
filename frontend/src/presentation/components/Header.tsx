@@ -4,9 +4,9 @@ import { useAuth } from '../auth/AuthProvider';
 const NAV_LINKS = [
   { to: '/', label: 'Mon profil', adminOnly: false },
   { to: '/famille', label: 'Ma famille', adminOnly: false },
-  { to: '/admin/users', label: 'Utilisateurs', adminOnly: true },
-  { to: '/admin/clients', label: 'Applications', adminOnly: true },
-  { to: '/admin/families', label: 'Familles', adminOnly: true },
+  { to: '/gestion/utilisateurs', label: 'Utilisateurs', adminOnly: true },
+  { to: '/gestion/applications', label: 'Applications', adminOnly: true },
+  { to: '/gestion/familles', label: 'Familles', adminOnly: true },
 ];
 
 function navLinkClass({ isActive }: { isActive: boolean }) {
