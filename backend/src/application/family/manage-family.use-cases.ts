@@ -7,6 +7,7 @@ import {
 import { AssignableRole } from '../../domain/family/family-role';
 import { FamilyRepository } from '../../domain/family/family.repository';
 import { AccessRevocation } from '../access/access-revocation';
+import { ConnectionDisposal } from '../connection/connection-disposal';
 import { requireMembership } from './family-guard';
 import {
   cutOffFamilyAccess,
@@ -73,6 +74,7 @@ export class RemoveMemberUseCase {
   constructor(
     private readonly families: FamilyRepository,
     private readonly revocation: AccessRevocation,
+    private readonly disposal: ConnectionDisposal,
   ) {}
 
   async execute(userId: string, targetUserId: string): Promise<void> {
@@ -80,6 +82,7 @@ export class RemoveMemberUseCase {
     await removeFamilyMember(
       this.families,
       this.revocation,
+      this.disposal,
       membership.familyId,
       targetUserId,
     );
@@ -91,6 +94,7 @@ export class LeaveFamilyUseCase {
   constructor(
     private readonly families: FamilyRepository,
     private readonly revocation: AccessRevocation,
+    private readonly disposal: ConnectionDisposal,
   ) {}
 
   /** Contract: `adult` only (the owner cannot leave, a child asks the owner to remove them). */
@@ -109,9 +113,11 @@ export class LeaveFamilyUseCase {
     }
     // Read before the removal: a concurrent detach must not hide a client from the cut-off.
     const clientIds = await this.families.findClientIds(membership.familyId);
+    const ownConnections = await this.disposal.ownedBy(userId);
     if (!(await this.families.removeMember(membership.familyId, userId))) {
       throw new NotFoundException('No such member');
     }
+    await this.disposal.release(ownConnections);
     await cutOffFamilyAccess(this.revocation, clientIds, userId);
   }
 }

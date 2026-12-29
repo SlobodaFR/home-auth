@@ -2,9 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { connectionError } from './connection-errors';
 
 const WINDOW_MS = 60_000;
-const LIMIT = 60;
+const LIMIT = 120;
 
-/** 60 calls a minute per client, in memory (single instance). Applied after the credentials check. */
+/** 120 calls a minute per client, in memory (single instance). Applied after the credentials check. */
 @Injectable()
 export class ClientRateLimiter {
   private readonly calls = new Map<string, number[]>();

@@ -52,7 +52,7 @@ describe('HttpGoogleOAuth', () => {
       code_challenge: 'cc1',
       code_challenge_method: 'S256',
       access_type: 'offline',
-      prompt: 'consent',
+      prompt: 'consent select_account',
     });
   });
 

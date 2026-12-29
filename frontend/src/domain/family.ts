@@ -91,20 +91,33 @@ export interface ConnectionNotice {
   message: string;
 }
 
-/** The notice the callback redirect asks for (`?google=ok|failed`); anything else shows none. */
+export type ConnectionScope = 'family' | 'mine';
+
+/** `&account=mine` in the callback redirect means the personal account; anything else, the family's. */
+export function googleNoticeScope(account: string | null): ConnectionScope {
+  return account === 'mine' ? 'mine' : 'family';
+}
+
+/** The notice the callback redirect asks for (`?google=ok|failed[&account=mine]`); anything else shows none. */
 export function googleNoticeFromParam(
   value: string | null,
+  account: string | null = null,
 ): ConnectionNotice | null {
+  const mine = googleNoticeScope(account) === 'mine';
   if (value === 'ok') {
     return {
       kind: 'success',
-      message: 'Google Agenda est relié à ta famille.',
+      message: mine
+        ? 'Ton compte Google Agenda est relié.'
+        : 'Google Agenda est relié à ta famille.',
     };
   }
   if (value === 'failed') {
     return {
       kind: 'error',
-      message: "La liaison avec Google n'a pas abouti. Rien n'a été changé.",
+      message: mine
+        ? "La liaison de ton compte Google Agenda n'a pas abouti. Rien n'a été changé."
+        : "La liaison avec Google n'a pas abouti. Rien n'a été changé.",
     };
   }
   return null;

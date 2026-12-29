@@ -25,6 +25,15 @@ describe('/confidentialite', () => {
     expect(html).toContain('href="https://myaccount.google.com/connections"');
   });
 
+  it('describes the personal accounts and how to remove the access', () => {
+    const html = renderAt('/confidentialite');
+
+    expect(html).toContain('Ton compte Google personnel');
+    expect(html).toContain('chaque membre peut relier son propre compte');
+    expect(html).toContain('dans l&#x27;application elle-même');
+    expect(html).toContain('quittes la famille');
+  });
+
   it('is linked from the sign-in page', () => {
     expect(renderAt('/login')).toContain('href="/confidentialite"');
   });

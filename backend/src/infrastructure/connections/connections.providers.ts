@@ -6,11 +6,13 @@ import { GoogleTokenBroker } from '../../application/connection/google-token-bro
 import { ClientConnectionRepository } from '../../domain/connection/client-connection.repository';
 import { ConnectionRepository } from '../../domain/connection/connection.repository';
 import { GoogleOAuth } from '../../domain/connection/google-oauth';
+import { MemberConnectionRepository } from '../../domain/connection/member-connection.repository';
 import {
   LinkCookieSealer,
   SecretBox,
 } from '../../domain/connection/secret-box';
 import { TypeOrmClientConnectionRepository } from '../persistence/repositories/typeorm-client-connection.repository';
+import { TypeOrmMemberConnectionRepository } from '../persistence/repositories/typeorm-member-connection.repository';
 import { TypeOrmConnectionRepository } from '../persistence/repositories/typeorm-connection.repository';
 import {
   AesGcmLinkCookieSealer,
@@ -85,6 +87,10 @@ export const connectionsProviders: Provider[] = [
   },
   { provide: ConnectionRepository, useClass: TypeOrmConnectionRepository },
   {
+    provide: MemberConnectionRepository,
+    useClass: TypeOrmMemberConnectionRepository,
+  },
+  {
     provide: ClientConnectionRepository,
     useClass: TypeOrmClientConnectionRepository,
   },
@@ -98,6 +104,7 @@ export const connectionsExports = [
   LinkCookieSealer,
   GoogleOAuth,
   ConnectionRepository,
+  MemberConnectionRepository,
   ClientConnectionRepository,
   GoogleTokenBroker,
   ConnectionDisposal,

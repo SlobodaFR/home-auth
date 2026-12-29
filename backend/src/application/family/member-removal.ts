@@ -1,6 +1,7 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { FamilyRepository } from '../../domain/family/family.repository';
 import { AccessRevocation } from '../access/access-revocation';
+import { ConnectionDisposal } from '../connection/connection-disposal';
 
 export function ownerImmutable(): ConflictException {
   return new ConflictException({
@@ -30,6 +31,7 @@ export async function cutOffFamilyAccess(
 export async function removeFamilyMember(
   families: FamilyRepository,
   revocation: AccessRevocation,
+  disposal: ConnectionDisposal,
   familyId: string,
   targetUserId: string,
 ): Promise<void> {
@@ -42,8 +44,11 @@ export async function removeFamilyMember(
   }
   // Read before the removal: a concurrent detach must not hide a client from the cut-off.
   const clientIds = await families.findClientIds(familyId);
+  // Same for the member's own connections: the cascade deletes them with the membership.
+  const ownConnections = await disposal.ownedBy(targetUserId);
   if (!(await families.removeMember(familyId, targetUserId))) {
     throw new NotFoundException('No such member');
   }
+  await disposal.release(ownConnections);
   await cutOffFamilyAccess(revocation, clientIds, targetUserId);
 }

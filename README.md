@@ -194,14 +194,18 @@ services home-* le recopient tel quel.
 > acceptée : Google reste alors désactivé et le service démarre normalement ; la clé se génère avec
 > `openssl rand -hex 32`).
 
-Le responsable ou un adulte d'une famille relie le compte Google de la famille depuis `/famille`.
+Le responsable ou un adulte d'une famille relie le compte Google de la famille depuis `/famille`. En plus,
+**chaque membre, enfant compris, peut relier son propre compte Google** (« Mon Google Agenda » sur `/famille`) :
+personne d'autre, administrateur et responsable compris, ne le voit ni ne le délie par l'API. Cette connexion
+personnelle appartient à l'appartenance : quitter la famille, en être retiré ou la dissoudre la supprime. Rien
+n'est montré dans une application tant que le membre n'y a pas choisi ses agendas.
 home-auth garde le jeton de renouvellement chiffré et rend, aux seuls clients autorisés, un jeton
 d'accès de courte durée en **lecture et écriture des événements** (liste des agendas en lecture seule : portées
 `calendar.calendarlist.readonly` et `calendar.events`). Le jeton de renouvellement ne sort
 jamais de home-auth : ni par l'API, ni dans un journal ou la télémétrie.
 
 **Conséquence assumée : le `client_secret` d'un client autorisé (`google-calendar.events`) et rattaché à une
-famille permet désormais de lire les agendas Google de cette famille et d'en créer, modifier ou supprimer les événements.**
+famille permet désormais de lire les agendas Google de cette famille **et ceux des comptes personnels de ses membres**, et d'en créer, modifier ou supprimer les événements.**
 
 ### Configuration (tout ou rien)
 
@@ -219,6 +223,11 @@ famille permet désormais de lire les agendas Google de cette famille et d'en cr
 - Développement seulement (refusées en production) : `GOOGLE_OAUTH_AUTH_URL`, `GOOGLE_OAUTH_TOKEN_URL` et
   `GOOGLE_OAUTH_REVOKE_URL` remplacent les adresses de Google. `tools/fake-google/server.mjs` est un faux
   serveur Google pour le travail local (voir son README) ; il n'est pas dans l'image Docker.
+- **Révocation chez Google** : la révocation d'un jeton coupe tous les jetons de ce compte Google pour l'application. Délier,
+  retirer un membre, quitter la famille ou la dissoudre ne révoquent donc chez Google que s'il ne reste **aucune autre
+  connexion Google dans home-auth** (famille ou personnelle, toutes familles confondues ; celles que l'opération
+  supprime ne comptent pas). Sinon la connexion est supprimée sans révoquer : l'accès peut rester listé chez Google
+  (<https://myaccount.google.com/connections>), ce que l'interface et `/confidentialite` disent.
 - Perdre `CONNECTIONS_ENCRYPTION_KEY` oblige à relier de nouveau les comptes Google, rien d'autre. Tant que ce n'est pas fait, `POST /connections/google/token` répond 502 (`PROVIDER_UNAVAILABLE`) et l'état reste « relié » : un responsable de famille doit alors cliquer sur « Délier » puis « Relier ».
 
 ### Créer le client OAuth dans Google Cloud
@@ -361,30 +370,36 @@ Session de l'utilisateur, requêtes de même origine :
 - `GET /connections` (tout membre d'une famille) — `[{ "provider": "google", "status": "disconnected" | "connected" | "expired" | "disabled" }]` ; `404 NOT_IN_FAMILY` sans famille
 - `POST /connections/google/start` (responsable ou adulte) — `{ "url" }` : l'interface y navigue (Google). `403` pour un enfant, `503 CONNECTIONS_DISABLED`
 - `GET /connections/google/callback` — retour de Google, `302` vers `/famille?google=ok` ou `/famille?google=failed`
-- `DELETE /connections/google` (responsable ou adulte) — révoque chez Google (au mieux) puis supprime la connexion, `204`
+- `DELETE /connections/google` (responsable ou adulte) — supprime la connexion et révoque chez Google (au mieux) si aucune autre connexion Google ne reste, `204`
+- `GET /connections/mine` (tout membre) — même forme, **ma** connexion personnelle seulement
+- `POST /connections/google/mine/start` (tout membre, enfant compris) — `{ "url" }`, comme `start`
+- `DELETE /connections/google/mine` (tout membre) — supprime ma connexion personnelle, `204`, idempotent ; `503 CONNECTIONS_DISABLED` si le fournisseur est coupé
+- Le retour de Google ajoute `&account=mine` pour le compte personnel (`/famille?google=ok&account=mine`)
 
 Service à service :
 
-- `POST /connections/google/token` — `{ "client_id", "client_secret", "family_id" }` → `200 { "access_token", "expires_at", "connection_id" }`, `Cache-Control: no-store`. Le client doit avoir l'autorisation `google-calendar.events` et être rattaché à la famille.
+- `POST /connections/google/token` — `{ "client_id", "client_secret", "family_id", "user_id"? }` → `200 { "access_token", "expires_at", "connection_id" }`, `Cache-Control: no-store`. Le client doit avoir l'autorisation `google-calendar.events` et être rattaché à la famille. `user_id` est facultatif : **absent = le compte de la famille** ; **présent = le compte personnel de ce membre**, et la réponse porte alors aussi `user_id` (le même). Le service appelant traite une réponse sans `user_id`, ou avec un autre, à une demande qui en portait un, comme un `502` : jamais comme un compte.
 
-| Réponse                    | Cas                                                                                              |
-| -------------------------- | ------------------------------------------------------------------------------------------------ |
-| `401`                      | identifiants invalides (vérifiés même pour un client inconnu)                                    |
-| `403 CONNECTION_FORBIDDEN` | client sans `google-calendar.events`                                                             |
-| `404 NOT_CONNECTED`        | famille inconnue ou non rattachée au client, ou pas de connexion (même réponse)                  |
-| `409 CONNECTION_EXPIRED`   | Google a refusé le jeton (`invalid_grant`) : la connexion passe à `expired`                      |
-| `502 PROVIDER_UNAVAILABLE` | Google injoignable ou en erreur : rien n'est changé en base                                      |
-| `503 CONNECTIONS_DISABLED` | fournisseur désactivé (variables absentes)                                                       |
-| `429`                      | 60 appels par minute et par client (après vérification des identifiants ; avant : limite par IP) |
+| Réponse                    | Cas                                                                                                              |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `401`                      | identifiants invalides (vérifiés même pour un client inconnu)                                                    |
+| `403 CONNECTION_FORBIDDEN` | client sans `google-calendar.events`                                                                             |
+| `404 NOT_CONNECTED`        | famille inconnue ou non rattachée au client, `user_id` inconnu ou non membre, ou pas de connexion (même réponse) |
+| `409 CONNECTION_EXPIRED`   | Google a refusé le jeton (`invalid_grant`) : la connexion passe à `expired`                                      |
+| `502 PROVIDER_UNAVAILABLE` | Google injoignable ou en erreur : rien n'est changé en base                                                      |
+| `503 CONNECTIONS_DISABLED` | fournisseur désactivé (variables absentes)                                                                       |
+| `429`                      | 120 appels par minute et par client (après vérification des identifiants ; avant : limite par IP)                |
 
 Relier de nouveau remplace la connexion et change son `connection_id`. Règles du service appelant :
 voir [Connexion Google](#connexion-google-agendas-des-familles).
 
 Administration : `GET /admin/clients/:id/connections` (`string[]` des autorisations),
 `PUT` / `DELETE /admin/clients/:id/connections/:capability` (`204`, idempotents ; `capability` vaut
-`google-calendar.events` pour l'instant).
+`google-calendar.events` pour l'instant). Dans la boîte de dialogue d'un client, la case se lit « Lire les agendas
+Google des familles rattachées et de leurs membres, et en gérer les événements ».
 
-La dissolution d'une famille révoque d'abord la connexion Google chez Google (au mieux), puis la supprime.
+La dissolution d'une famille supprime ses connexions Google (celle de la famille et les personnelles de ses
+membres) puis, au mieux, les révoque chez Google, selon la règle ci-dessus (seulement s'il n'en reste aucune autre).
 
 ## Contrat des access tokens
 
@@ -462,7 +477,7 @@ ré-ajouté n'est donc vu qu'au prochain passage (≤ 15 min). `/token` (code et
 un utilisateur qui n'a plus accès au client (401, sans consommer le code ni le jeton).
 
 **Conséquence assumée : le `client_secret` d'un client autorisé (`google-calendar.events`) et rattaché à une
-famille permet désormais de lire les agendas Google de cette famille et d'en créer, modifier ou supprimer les événements** (voir
+famille permet désormais de lire les agendas Google de cette famille et des comptes personnels de ses membres, et d'en créer, modifier ou supprimer les événements** (voir
 [Connexion Google](#connexion-google-agendas-des-familles)). Ce secret ne se limite donc plus au flux OAuth2
 et à `/clients/members` : le garder hors des journaux et de tout code client.
 

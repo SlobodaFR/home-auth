@@ -3,6 +3,9 @@ import { Client } from '../../domain/client/client';
 import { ClientConnectionRepository } from '../../domain/connection/client-connection.repository';
 import { Capability, Connection } from '../../domain/connection/connection';
 import { ConnectionRepository } from '../../domain/connection/connection.repository';
+import { MemberConnection } from '../../domain/connection/member-connection';
+import { MemberConnectionRepository } from '../../domain/connection/member-connection.repository';
+import { FamilyRepository } from '../../domain/family/family.repository';
 import {
   GOOGLE_SCOPES,
   GoogleGrant,
@@ -21,11 +24,14 @@ import { ClientRateLimiter } from '../connection/client-rate-limiter';
 import {
   CompleteGoogleLinkUseCase,
   ListConnectionsUseCase,
+  ListMyConnectionsUseCase,
   StartGoogleLinkUseCase,
   UnlinkGoogleUseCase,
+  UnlinkMyGoogleUseCase,
 } from '../connection/google-connection.use-cases';
 import {
   GoogleTokenBroker,
+  memberSecretAad,
   secretAad,
 } from '../connection/google-token-broker';
 import { GoogleTokenUseCase } from '../connection/google-token.use-case';
@@ -77,6 +83,83 @@ export class InMemoryConnectionRepository extends ConnectionRepository {
   delete(id: string) {
     this.rows.delete(id);
     return Promise.resolve();
+  }
+  countExcept(ids: readonly string[]) {
+    return Promise.resolve(
+      [...this.rows.keys()].filter((id) => !ids.includes(id)).length,
+    );
+  }
+}
+
+/**
+ * Stands for the database: a personal connection exists only while its member does (the foreign
+ * key to the membership and its cascade), so removing a member or dissolving a family makes it
+ * disappear, and writing one for a non-member is refused.
+ */
+export class InMemoryMemberConnectionRepository extends MemberConnectionRepository {
+  readonly rows = new Map<string, MemberConnection>();
+  /** The family each row was written under: leaving it is the cascade, even if the user joins another. */
+  private readonly homes = new Map<string, string>();
+
+  constructor(private readonly families: FamilyRepository) {
+    super();
+  }
+
+  private async live(): Promise<MemberConnection[]> {
+    const alive: MemberConnection[] = [];
+    for (const row of this.rows.values()) {
+      const membership = await this.families.findMembership(row.userId);
+      if (membership && membership.familyId === this.homes.get(row.id)) {
+        alive.push(row);
+      }
+    }
+    return alive;
+  }
+  async findByUser(userId: string, _provider?: string) {
+    return (await this.live()).find((c) => c.userId === userId) ?? null;
+  }
+  async findById(id: string) {
+    return (await this.live()).find((c) => c.id === id) ?? null;
+  }
+  async replace(connection: MemberConnection) {
+    const membership = await this.families.findMembership(connection.userId);
+    if (!membership) {
+      return false;
+    }
+    for (const [id, c] of this.rows) {
+      if (c.userId === connection.userId) {
+        this.rows.delete(id);
+        this.homes.delete(id);
+      }
+    }
+    this.rows.set(connection.id, connection);
+    this.homes.set(connection.id, membership.familyId);
+    return true;
+  }
+  async markExpired(id: string) {
+    const c = await this.findById(id);
+    if (!c || c.status !== 'connected') {
+      return false;
+    }
+    this.rows.set(
+      id,
+      MemberConnection.create({
+        id: c.id,
+        userId: c.userId,
+        provider: c.provider,
+        status: 'expired',
+        encryptedSecret: c.encryptedSecret,
+        createdAt: c.createdAt,
+      }),
+    );
+    return true;
+  }
+  delete(id: string) {
+    this.rows.delete(id);
+    return Promise.resolve();
+  }
+  async countExcept(ids: readonly string[]) {
+    return (await this.live()).filter((c) => !ids.includes(c.id)).length;
   }
 }
 
@@ -176,9 +259,19 @@ export async function connectionHarness() {
   const permissions = new InMemoryClientConnectionRepository();
   await permissions.allow('app', 'google-calendar.events');
   const google = new FakeGoogleOAuth();
-  const broker = new GoogleTokenBroker(connections, google, secretBox);
+  const memberConnections = new InMemoryMemberConnectionRepository(
+    base.families,
+  );
+  const broker = new GoogleTokenBroker(
+    connections,
+    memberConnections,
+    google,
+    secretBox,
+  );
   const disposal = new ConnectionDisposal(
     connections,
+    memberConnections,
+    base.families,
     google,
     secretBox,
     broker,
@@ -198,22 +291,50 @@ export async function connectionHarness() {
     return connection;
   };
 
+  const seedMine = async (userId: string, refreshToken = 'REFRESH-MINE-0') => {
+    const id = `mine-${(memberConnections.rows.size + 1).toString()}`;
+    const connection = MemberConnection.create({
+      id,
+      userId,
+      provider: 'google',
+      status: 'connected',
+      encryptedSecret: secretBox.encrypt(refreshToken, memberSecretAad(id)),
+      createdAt: new Date(),
+    });
+    await memberConnections.replace(connection);
+    return connection;
+  };
+
   return {
     ...base,
     masterKey,
     secretBox,
     sealer,
     connections,
+    memberConnections,
     permissions,
     google,
     broker,
     disposal,
     seed,
+    seedMine,
+    listMine: new ListMyConnectionsUseCase(
+      base.families,
+      memberConnections,
+      google,
+    ),
+    unlinkMine: new UnlinkMyGoogleUseCase(
+      base.families,
+      memberConnections,
+      disposal,
+      google,
+    ),
     list: new ListConnectionsUseCase(base.families, connections, google),
     start: new StartGoogleLinkUseCase(base.families, google, sealer),
     complete: new CompleteGoogleLinkUseCase(
       base.families,
       connections,
+      memberConnections,
       google,
       sealer,
       secretBox,
@@ -229,6 +350,7 @@ export async function connectionHarness() {
       permissions,
       base.families,
       connections,
+      memberConnections,
       google,
       broker,
       new ClientRateLimiter(),

@@ -740,14 +740,15 @@ function ClientAccessPanel({
           className="mt-xs size-5 shrink-0 focus-visible:ring-2 focus-visible:ring-primary outline-none"
         />
         <span>
-          Lire les agendas Google des familles rattachées et en gérer les
-          événements
+          Lire les agendas Google des familles rattachées et de leurs membres,
+          et en gérer les événements
         </span>
       </label>
       <p role="note" className="font-caption text-caption text-error">
         Attention : en cochant, le secret de ce client permet de lire, créer,
         modifier et supprimer les événements des agendas Google des familles
-        rattachées à cette application.
+        rattachées à cette application, et ceux des agendas personnels de leurs
+        membres.
       </p>
 
       {availableUsers.length > 0 && (

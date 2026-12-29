@@ -7,6 +7,8 @@ import {
 } from 'node:crypto';
 import { Connection } from '../../domain/connection/connection';
 import { ConnectionRepository } from '../../domain/connection/connection.repository';
+import { MemberConnection } from '../../domain/connection/member-connection';
+import { MemberConnectionRepository } from '../../domain/connection/member-connection.repository';
 import {
   GOOGLE_SCOPES,
   GoogleOAuth,
@@ -19,7 +21,7 @@ import { FamilyRepository } from '../../domain/family/family.repository';
 import { requireMembership } from '../family/family-guard';
 import { ConnectionDisposal } from './connection-disposal';
 import { connectionsDisabled } from './connection-errors';
-import { secretAad } from './google-token-broker';
+import { memberSecretAad, secretAad } from './google-token-broker';
 
 export const LINK_COOKIE_MAX_AGE_MS = 10 * 60 * 1000;
 
@@ -54,8 +56,34 @@ export class ListConnectionsUseCase {
   }
 }
 
+/** Whose account a link is for. Absent from a cookie issued before this existed: the family. */
+export type LinkTarget = 'family' | 'mine';
+
+@Injectable()
+export class ListMyConnectionsUseCase {
+  constructor(
+    private readonly families: FamilyRepository,
+    private readonly memberConnections: MemberConnectionRepository,
+    private readonly google: GoogleOAuth,
+  ) {}
+
+  /** The member's own connection only, whatever their role. */
+  async execute(
+    userId: string,
+  ): Promise<{ provider: 'google'; status: ConnectionStatusView }[]> {
+    await requireMembership(this.families, userId);
+    if (!this.google.enabled) {
+      return [{ provider: 'google', status: 'disabled' }];
+    }
+    const own = await this.memberConnections.findByUser(userId, 'google');
+    return [{ provider: 'google', status: own?.status ?? 'disconnected' }];
+  }
+}
+
 interface LinkCookie {
   jti: string;
+  /** Which account this return may write: a `mine` return can never replace the family's, nor the reverse. */
+  target?: LinkTarget;
   state: string;
   verifier: string;
   userId: string;
@@ -74,7 +102,8 @@ function isLinkCookie(value: unknown): value is LinkCookie {
     typeof v.verifier === 'string' &&
     typeof v.userId === 'string' &&
     typeof v.familyId === 'string' &&
-    typeof v.exp === 'number'
+    typeof v.exp === 'number' &&
+    (v.target === undefined || v.target === 'family' || v.target === 'mine')
   );
 }
 
@@ -89,13 +118,15 @@ export class StartGoogleLinkUseCase {
   ) {}
 
   /** The URL to send the browser to, and the sealed cookie value that binds the return to this user and family. */
-  async execute(userId: string): Promise<{ url: string; cookie: string }> {
-    const membership = await requireMembership(
-      this.families,
-      userId,
-      'owner',
-      'adult',
-    );
+  async execute(
+    userId: string,
+    target: LinkTarget = 'family',
+  ): Promise<{ url: string; cookie: string }> {
+    // The family's account is for owner and adult; anyone in the family may link their own.
+    const membership =
+      target === 'mine'
+        ? await requireMembership(this.families, userId)
+        : await requireMembership(this.families, userId, 'owner', 'adult');
     if (!this.google.enabled) {
       throw connectionsDisabled();
     }
@@ -103,6 +134,7 @@ export class StartGoogleLinkUseCase {
     const verifier = randomBytes(32).toString('base64url');
     const cookie = this.sealer.seal({
       jti: randomUUID(),
+      target,
       state,
       verifier,
       userId,
@@ -136,10 +168,19 @@ export class CompleteGoogleLinkUseCase {
   constructor(
     private readonly families: FamilyRepository,
     private readonly connections: ConnectionRepository,
+    private readonly memberConnections: MemberConnectionRepository,
     private readonly google: GoogleOAuth,
     private readonly sealer: LinkCookieSealer,
     private readonly secretBox: SecretBox,
   ) {}
+
+  /** Whose account the cookie is for (the family when it is unreadable): to word the redirect. Writes nothing. */
+  targetOf(cookie: string | undefined): LinkTarget {
+    const payload = cookie ? this.sealer.unseal(cookie) : null;
+    return isLinkCookie(payload) && payload.target === 'mine'
+      ? 'mine'
+      : 'family';
+  }
 
   /**
    * 'ok' only when everything holds; any failure writes nothing, so a previous connection stays.
@@ -197,6 +238,23 @@ export class CompleteGoogleLinkUseCase {
       return failure('membership');
     }
     const id = randomUUID();
+    if (payload.target === 'mine') {
+      const written = await this.memberConnections.replace(
+        MemberConnection.create({
+          id,
+          userId: payload.userId,
+          provider: 'google',
+          status: 'connected',
+          encryptedSecret: this.secretBox.encrypt(
+            grant.refreshToken,
+            memberSecretAad(id),
+          ),
+          createdAt: new Date(),
+        }),
+      );
+      // False: the member was removed between the check and the write (the foreign key).
+      return written ? 'ok' : failure('membership');
+    }
     // The replaced token is not revoked: for the same Google account that could end the grant just
     // obtained too. /confidentialite tells the family to remove a former account's access at Google.
     await this.connections.replace(
@@ -220,7 +278,9 @@ export class CompleteGoogleLinkUseCase {
     return (
       membership !== null &&
       membership.familyId === payload.familyId &&
-      (membership.role === 'owner' || membership.role === 'adult')
+      (payload.target === 'mine' ||
+        membership.role === 'owner' ||
+        membership.role === 'adult')
     );
   }
 
@@ -261,7 +321,31 @@ export class UnlinkGoogleUseCase {
     if (!connection) {
       return;
     }
-    await this.disposal.revokeAtProvider(connection);
+    await this.disposal.release([connection]);
     await this.connections.delete(connection.id);
+  }
+}
+
+@Injectable()
+export class UnlinkMyGoogleUseCase {
+  constructor(
+    private readonly families: FamilyRepository,
+    private readonly memberConnections: MemberConnectionRepository,
+    private readonly disposal: ConnectionDisposal,
+    private readonly google: GoogleOAuth,
+  ) {}
+
+  /** Any member, only their own. Idempotent. 503 when the provider is off. */
+  async execute(userId: string): Promise<void> {
+    if (!this.google.enabled) {
+      throw connectionsDisabled();
+    }
+    await requireMembership(this.families, userId);
+    const own = await this.memberConnections.findByUser(userId, 'google');
+    if (!own) {
+      return;
+    }
+    await this.disposal.release([own]);
+    await this.memberConnections.delete(own.id);
   }
 }

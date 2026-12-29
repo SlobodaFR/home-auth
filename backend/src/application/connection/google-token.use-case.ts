@@ -1,6 +1,7 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ClientConnectionRepository } from '../../domain/connection/client-connection.repository';
 import { ConnectionRepository } from '../../domain/connection/connection.repository';
+import { MemberConnectionRepository } from '../../domain/connection/member-connection.repository';
 import { GoogleOAuth } from '../../domain/connection/google-oauth';
 import { ClientRepository } from '../../domain/client/client.repository';
 import { FamilyRepository } from '../../domain/family/family.repository';
@@ -17,12 +18,16 @@ export interface GoogleTokenInput {
   clientId: string;
   clientSecret: string;
   familyId: string;
+  /** A member's own account instead of the family's. */
+  userId?: string;
 }
 
 export interface GoogleTokenResult {
   access_token: string;
   expires_at: string;
   connection_id: string;
+  /** Echoed when the request carried one: a caller must never take a family token for a member's. */
+  user_id?: string;
 }
 
 /**
@@ -36,6 +41,7 @@ export class GoogleTokenUseCase {
     private readonly clientConnections: ClientConnectionRepository,
     private readonly families: FamilyRepository,
     private readonly connections: ConnectionRepository,
+    private readonly memberConnections: MemberConnectionRepository,
     private readonly google: GoogleOAuth,
     private readonly broker: GoogleTokenBroker,
     private readonly limiter: ClientRateLimiter,
@@ -67,6 +73,9 @@ export class GoogleTokenUseCase {
     const attached = (
       await this.families.findClientIds(input.familyId)
     ).includes(client.id);
+    if (input.userId !== undefined) {
+      return this.forMember(input.familyId, input.userId, attached);
+    }
     const connection = attached
       ? await this.connections.findByFamily(input.familyId, 'google')
       : null;
@@ -78,6 +87,35 @@ export class GoogleTokenUseCase {
       access_token: issued.accessToken,
       expires_at: issued.expiresAt.toISOString(),
       connection_id: connection.id,
+    };
+  }
+
+  /**
+   * A member's own account. The membership is read on EVERY call, before any token held in memory
+   * is served: a member removed a second ago gets nothing. Not a member of that family, a family
+   * not attached to the client, an unknown user and no connection all answer the same 404.
+   */
+  private async forMember(
+    familyId: string,
+    userId: string,
+    attached: boolean,
+  ): Promise<GoogleTokenResult> {
+    const membership = attached
+      ? await this.families.findMembership(userId)
+      : null;
+    const own =
+      membership?.familyId === familyId
+        ? await this.memberConnections.findByUser(userId, 'google')
+        : null;
+    if (!own) {
+      throw notConnected();
+    }
+    const issued = await this.broker.accessTokenFor(own);
+    return {
+      access_token: issued.accessToken,
+      expires_at: issued.expiresAt.toISOString(),
+      connection_id: own.id,
+      user_id: userId,
     };
   }
 }

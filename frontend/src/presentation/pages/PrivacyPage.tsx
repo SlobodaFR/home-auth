@@ -99,6 +99,55 @@ export function PrivacyPage() {
           </p>
         </Section>
 
+        <Section title="Ton compte Google personnel">
+          <p>
+            En plus du compte de la famille, chaque membre peut relier son
+            propre compte Google, enfants compris. Google demande les mêmes deux
+            droits&nbsp;: voir la liste des agendas du compte, et voir ses
+            événements, en créer, modifier ou supprimer.
+          </p>
+          <List>
+            <li>
+              Rien ne s'affiche dans les applications tant que tu n'as pas
+              choisi, dans l'application elle-même, quels agendas y apparaissent
+              et qui peut les voir&nbsp;: c'est toi qui choisis, pas
+              l'administrateur ni le responsable de la famille.
+            </li>
+            <li>
+              Seules les applications autorisées par l'administrateur et
+              rattachées à ta famille peuvent y accéder. Ni l'administrateur ni
+              le responsable ne voient ni ne délient ta connexion&nbsp;; le
+              responsable peut seulement te retirer de la famille.
+            </li>
+            <li>
+              La clé d'accès de longue durée donnée par Google est gardée
+              chiffrée, comme celle de la famille, et n'est jamais donnée aux
+              applications.
+            </li>
+            <li>
+              La connexion est supprimée quand tu cliques sur
+              «&nbsp;Délier&nbsp;» dans la page{' '}
+              <Link to="/famille" className={LINK}>
+                Ma famille
+              </Link>
+              , quand tu quittes la famille, quand tu en es retiré ou quand elle
+              est supprimée.
+            </li>
+            <li>
+              Google n'est averti de la suppression que s'il ne reste plus
+              aucune autre connexion Google dans ce service&nbsp;: l'accès peut
+              donc rester listé chez Google. Retire-le alors{' '}
+              <a
+                href="https://myaccount.google.com/connections"
+                className={LINK}
+              >
+                dans ton compte Google
+              </a>
+              , à tout moment.
+            </li>
+          </List>
+        </Section>
+
         <Section title="Couper l'accès à Google">
           <List>
             <li>

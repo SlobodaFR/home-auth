@@ -3,6 +3,7 @@ import { ClientAccessOrmEntity } from './client-access.orm-entity';
 import { ClientConnectionOrmEntity } from './client-connection.orm-entity';
 import { ClientFamilyOrmEntity } from './client-family.orm-entity';
 import { ClientOrmEntity } from './client.orm-entity';
+import { MemberConnectionOrmEntity } from './member-connection.orm-entity';
 import { ConnectionOrmEntity } from './connection.orm-entity';
 import { FamilyMemberOrmEntity } from './family-member.orm-entity';
 import { FamilyOrmEntity } from './family.orm-entity';
@@ -22,5 +23,6 @@ export const ENTITIES = [
   FamilyMemberOrmEntity,
   ClientFamilyOrmEntity,
   ConnectionOrmEntity,
+  MemberConnectionOrmEntity,
   ClientConnectionOrmEntity,
 ];

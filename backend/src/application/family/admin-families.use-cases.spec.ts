@@ -23,7 +23,11 @@ async function setup() {
     attach: new AttachClientUseCase(h.families, h.clients),
     detach: new DetachClientUseCase(h.families, h.clients, h.revocation),
     setMember: new AddOrChangeFamilyMemberUseCase(h.families, h.users),
-    removeMember: new AdminRemoveFamilyMemberUseCase(h.families, h.revocation),
+    removeMember: new AdminRemoveFamilyMemberUseCase(
+      h.families,
+      h.revocation,
+      h.disposal,
+    ),
     listAccess: new ListClientFamilyAccessUseCase(h.families, h.clients),
   };
 }

@@ -58,6 +58,40 @@ describe('apiClient connections', () => {
     expect(init.method).toBe('DELETE');
   });
 
+  it('reads only my own connection status', async () => {
+    const fetchMock = respond(200, [{ provider: 'google', status: 'expired' }]);
+
+    expect(await apiClient.fetchMyConnections()).toEqual([
+      { provider: 'google', status: 'expired' },
+    ]);
+
+    const { path, init } = lastCall(fetchMock);
+    expect(path).toBe('/connections/mine');
+    expect(init.credentials).toBe('include');
+  });
+
+  it('starts my personal Google link and returns the consent url', async () => {
+    const fetchMock = respond(200, { url: 'https://accounts.example/mine' });
+
+    expect(await apiClient.startMyGoogleLink()).toBe(
+      'https://accounts.example/mine',
+    );
+
+    const { path, init } = lastCall(fetchMock);
+    expect(path).toBe('/connections/google/mine/start');
+    expect(init.method).toBe('POST');
+  });
+
+  it('unlinks my personal Google account', async () => {
+    const fetchMock = respond(204);
+
+    await apiClient.unlinkMyGoogle();
+
+    const { path, init } = lastCall(fetchMock);
+    expect(path).toBe('/connections/google/mine');
+    expect(init.method).toBe('DELETE');
+  });
+
   it('surfaces a refusal with its status', async () => {
     respond(503, { message: 'off', code: 'CONNECTIONS_DISABLED' });
 

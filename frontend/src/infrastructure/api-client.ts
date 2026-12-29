@@ -352,6 +352,23 @@ export const apiClient = {
     await request('/connections/google', { method: 'DELETE' });
   },
 
+  /** My own connections only (a member's personal account, children included). */
+  fetchMyConnections(): Promise<ConnectionView[]> {
+    return request<ConnectionView[]>('/connections/mine');
+  },
+
+  async startMyGoogleLink(): Promise<string> {
+    const result = await request<{ url: string }>(
+      '/connections/google/mine/start',
+      { method: 'POST' },
+    );
+    return result.url;
+  },
+
+  async unlinkMyGoogle(): Promise<void> {
+    await request('/connections/google/mine', { method: 'DELETE' });
+  },
+
   fetchClientConnections(clientId: string): Promise<string[]> {
     return request<string[]>(
       `/admin/clients/${encodeURIComponent(clientId)}/connections`,

@@ -5,6 +5,7 @@ import { AddRefreshTokenFamilies1794800000000 } from './1794800000000-AddRefresh
 import { AddTokenReuseMarkers1794900000000 } from './1794900000000-AddTokenReuseMarkers';
 import { AddConnections1795100000000 } from './1795100000000-AddConnections';
 import { AddFamilies1795000000000 } from './1795000000000-AddFamilies';
+import { AddMemberConnections1795300000000 } from './1795300000000-AddMemberConnections';
 import { ClearFamilyInvitations1795200000000 } from './1795200000000-ClearFamilyInvitations';
 
 /**
@@ -20,4 +21,5 @@ export const MIGRATIONS = [
   AddFamilies1795000000000,
   AddConnections1795100000000,
   ClearFamilyInvitations1795200000000,
+  AddMemberConnections1795300000000,
 ];
