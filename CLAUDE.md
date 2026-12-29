@@ -106,6 +106,13 @@ npm run build          # build:frontend + build:backend
   `access_revoked`, via `AccessRevocation`, uniquement pour les utilisateurs sans autre accès.
 - Invitations : pas d'énumération (même réponse, e-mail non attendu), compte créé seulement à la
   vérification du lien magique, acceptation atomique, aucun e-mail/nom/id brut dans les logs ni la télémétrie.
+- Tables des connexions (`connections`, `client_connections`) additives, comme celles des familles.
+- Jeton de renouvellement chiffré en AES-256-GCM : jamais dans l'API, un log, la télémétrie ni un message d'erreur.
+- Droits Google : liste des agendas en lecture, événements en lecture et écriture. L'autorisation d'un client
+  (`google-calendar.events`) donne tout ce qui a été accordé : pas de client « lecture seule ».
+- `/confidentialite` (publique, exigée par Google) décrit ce que font home-auth et home-family des données : la
+  mettre à jour dans la même PR que tout changement de donnée gardée, envoyée ou de droit demandé.
+- Google désactivé (variables absentes) : le service démarre normalement ; configuration partielle ou clé mal formée : refus de démarrer.
 
 ## Sécurité — points d'attention
 

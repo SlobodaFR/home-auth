@@ -98,6 +98,19 @@ export interface ClientFamilyAccess {
   role: FamilyRole;
 }
 
+export type ConnectionStatus =
+  | 'disconnected'
+  | 'connected'
+  | 'expired'
+  | 'disabled';
+
+export interface ConnectionView {
+  provider: 'google' | 'cookidoo';
+  status: ConnectionStatus;
+}
+
+export type ClientCapability = 'google-calendar.events';
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -333,6 +346,48 @@ export const apiClient = {
   fetchClientFamilyAccess(clientId: string): Promise<ClientFamilyAccess[]> {
     return request<ClientFamilyAccess[]>(
       `/admin/clients/${encodeURIComponent(clientId)}/family-access`,
+    );
+  },
+
+  fetchConnections(): Promise<ConnectionView[]> {
+    return request<ConnectionView[]>('/connections');
+  },
+
+  /** The Google consent URL; the caller navigates to it (top-level). */
+  async startGoogleLink(): Promise<string> {
+    const result = await request<{ url: string }>('/connections/google/start', {
+      method: 'POST',
+    });
+    return result.url;
+  },
+
+  async unlinkGoogle(): Promise<void> {
+    await request('/connections/google', { method: 'DELETE' });
+  },
+
+  fetchClientConnections(clientId: string): Promise<string[]> {
+    return request<string[]>(
+      `/admin/clients/${encodeURIComponent(clientId)}/connections`,
+    );
+  },
+
+  async allowClientConnection(
+    clientId: string,
+    capability: ClientCapability,
+  ): Promise<void> {
+    await request(
+      `/admin/clients/${encodeURIComponent(clientId)}/connections/${encodeURIComponent(capability)}`,
+      { method: 'PUT' },
+    );
+  },
+
+  async revokeClientConnection(
+    clientId: string,
+    capability: ClientCapability,
+  ): Promise<void> {
+    await request(
+      `/admin/clients/${encodeURIComponent(clientId)}/connections/${encodeURIComponent(capability)}`,
+      { method: 'DELETE' },
     );
   },
 };

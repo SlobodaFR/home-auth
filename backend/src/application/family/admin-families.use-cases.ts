@@ -10,6 +10,7 @@ import { Family } from '../../domain/family/family';
 import { FamilyRole } from '../../domain/family/family-role';
 import { FamilyRepository } from '../../domain/family/family.repository';
 import { UserRepository } from '../../domain/user/user.repository';
+import { ConnectionDisposal } from '../connection/connection-disposal';
 import { AccessRevocation } from '../access/access-revocation';
 
 export interface AdminFamilyView {
@@ -102,16 +103,20 @@ export class DissolveFamilyUseCase {
   constructor(
     private readonly families: FamilyRepository,
     private readonly revocation: AccessRevocation,
+    private readonly connectionDisposal: ConnectionDisposal,
   ) {}
 
   /**
-   * Members, invitations and attachments go first (database cascade); the refresh tokens and
-   * webhooks follow, only for members who keep no other access.
+   * The family's provider connections are revoked at the provider first (best effort: a provider
+   * that is down never blocks the dissolution). Members, invitations, attachments and connections
+   * then go (database cascade); the refresh tokens and webhooks follow, only for members who keep
+   * no other access.
    */
   async execute(familyId: string): Promise<void> {
     await requireFamily(this.families, familyId);
     const members = await this.families.findMembers(familyId);
     const clientIds = await this.families.findClientIds(familyId);
+    await this.connectionDisposal.revokeForFamily(familyId);
     await this.families.delete(familyId);
     await this.revocation.revokeLostAccess(
       members.flatMap((member) =>

@@ -53,6 +53,8 @@ describe('API_ROUTES (excluded from the SPA fallback)', () => {
     '/admin/clients/c1/access',
     '/admin/families',
     '/families/mine',
+    '/connections',
+    '/connections/google/callback?code=x&state=y',
     '/docs',
     '/docs/swagger-ui.css',
     '/healthz',

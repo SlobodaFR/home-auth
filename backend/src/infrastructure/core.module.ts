@@ -40,6 +40,10 @@ import { TypeOrmFamilyRepository } from './persistence/repositories/typeorm-fami
 import { TypeOrmMagicLinkTokenRepository } from './persistence/repositories/typeorm-magic-link-token.repository';
 import { TypeOrmRefreshTokenRepository } from './persistence/repositories/typeorm-refresh-token.repository';
 import { TypeOrmUserRepository } from './persistence/repositories/typeorm-user.repository';
+import {
+  connectionsExports,
+  connectionsProviders,
+} from './connections/connections.providers';
 import { TokenPurgeScheduler } from './scheduling/token-purge.scheduler';
 import { S3AvatarStorage } from './storage/s3-avatar-storage';
 import { createPostHogTelemetry } from './telemetry/posthog-telemetry';
@@ -91,6 +95,7 @@ import { HttpWebhookNotifier } from './webhook/http-webhook-notifier';
       provide: FeatureFlags,
       useFactory: () => createFeatureFlags(process.env),
     },
+    ...connectionsProviders,
     RuntimeHealthMonitor,
     PurgeExpiredTokensUseCase,
     ResolveSessionUseCase,
@@ -128,6 +133,7 @@ import { HttpWebhookNotifier } from './webhook/http-webhook-notifier';
     SameOriginGuard,
     AdminGuard,
     AccessTokenGuard,
+    ...connectionsExports,
   ],
 })
 export class CoreModule {}

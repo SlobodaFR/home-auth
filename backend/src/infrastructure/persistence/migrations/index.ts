@@ -3,6 +3,7 @@ import { AddClientWebhookSecrets1794600000000 } from './1794600000000-AddClientW
 import { AddUserSessionVersion1794700000000 } from './1794700000000-AddUserSessionVersion';
 import { AddRefreshTokenFamilies1794800000000 } from './1794800000000-AddRefreshTokenFamilies';
 import { AddTokenReuseMarkers1794900000000 } from './1794900000000-AddTokenReuseMarkers';
+import { AddConnections1795100000000 } from './1795100000000-AddConnections';
 import { AddFamilies1795000000000 } from './1795000000000-AddFamilies';
 
 /**
@@ -16,4 +17,5 @@ export const MIGRATIONS = [
   AddRefreshTokenFamilies1794800000000,
   AddTokenReuseMarkers1794900000000,
   AddFamilies1795000000000,
+  AddConnections1795100000000,
 ];

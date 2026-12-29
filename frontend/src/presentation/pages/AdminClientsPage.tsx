@@ -598,16 +598,19 @@ function ClientAccessPanel({
   const [familyAccess, setFamilyAccess] = useState<ClientFamilyAccess[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedUserId, setSelectedUserId] = useState('');
+  const [capabilities, setCapabilities] = useState<string[]>([]);
 
   // Reloads after grant/revoke keep the list on screen (and the focus in the modal).
   async function load() {
     try {
-      const [explicit, viaFamilies] = await Promise.all([
+      const [explicit, viaFamilies, allowedCapabilities] = await Promise.all([
         apiClient.fetchClientAccess(clientId),
         apiClient.fetchClientFamilyAccess(clientId),
+        apiClient.fetchClientConnections(clientId),
       ]);
       setAllowedUserIds(explicit);
       setFamilyAccess(viaFamilies);
+      setCapabilities(allowedCapabilities);
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Erreur inconnue');
     } finally {
@@ -646,6 +649,19 @@ function ClientAccessPanel({
             ? err.message
             : 'Erreur inconnue',
       );
+    }
+  }
+
+  async function handleCalendarToggle(allowed: boolean) {
+    try {
+      if (allowed) {
+        await apiClient.allowClientConnection(clientId, CALENDAR_CAPABILITY);
+      } else {
+        await apiClient.revokeClientConnection(clientId, CALENDAR_CAPABILITY);
+      }
+      await load();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Erreur inconnue');
     }
   }
 
@@ -713,6 +729,27 @@ function ClientAccessPanel({
         )}
       </ul>
 
+      <p className="font-label-sm text-label-sm text-charcoal uppercase tracking-wider">
+        Connexions autorisées
+      </p>
+      <label className="flex items-start gap-sm min-h-[44px] font-body-md text-body-md text-ink">
+        <input
+          type="checkbox"
+          checked={capabilities.includes(CALENDAR_CAPABILITY)}
+          onChange={(event) => void handleCalendarToggle(event.target.checked)}
+          className="mt-xs size-5 shrink-0 focus-visible:ring-2 focus-visible:ring-primary outline-none"
+        />
+        <span>
+          Lire les agendas Google des familles rattachées et en gérer les
+          événements
+        </span>
+      </label>
+      <p role="note" className="font-caption text-caption text-error">
+        Attention : en cochant, le secret de ce client permet de lire, créer,
+        modifier et supprimer les événements des agendas Google des familles
+        rattachées à cette application.
+      </p>
+
       {availableUsers.length > 0 && (
         <form
           onSubmit={(event) => void handleGrant(event)}
@@ -741,6 +778,8 @@ function ClientAccessPanel({
     </div>
   );
 }
+
+const CALENDAR_CAPABILITY = 'google-calendar.events';
 
 const FAMILY_ROLE_LABELS: Record<ClientFamilyAccess['role'], string> = {
   owner: 'responsable',

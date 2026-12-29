@@ -21,8 +21,14 @@ import {
   ListClientFamilyAccessUseCase,
   ListFamiliesUseCase,
 } from '../../../application/family/admin-families.use-cases';
+import {
+  AllowClientConnectionUseCase,
+  ListClientConnectionsUseCase,
+  RevokeClientConnectionUseCase,
+} from '../../../application/connection/client-connections.use-cases';
 import { LogoutUseCase } from '../../../application/auth/logout.use-case';
 import { AdminClientsController } from '../controllers/admin-clients.controller';
+import { AdminClientConnectionsController } from '../controllers/admin-client-connections.controller';
 import { AdminFamiliesController } from '../controllers/admin-families.controller';
 import { AdminUsersController } from '../controllers/admin-users.controller';
 
@@ -31,6 +37,7 @@ import { AdminUsersController } from '../controllers/admin-users.controller';
     AdminUsersController,
     AdminClientsController,
     AdminFamiliesController,
+    AdminClientConnectionsController,
   ],
   providers: [
     ListUsersUseCase,
@@ -53,6 +60,9 @@ import { AdminUsersController } from '../controllers/admin-users.controller';
     AttachClientUseCase,
     DetachClientUseCase,
     ListClientFamilyAccessUseCase,
+    ListClientConnectionsUseCase,
+    AllowClientConnectionUseCase,
+    RevokeClientConnectionUseCase,
   ],
 })
 export class AdminModule {}

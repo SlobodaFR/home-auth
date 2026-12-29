@@ -1,3 +1,5 @@
+import { loadConnectionsConfig } from '../connections/connections-config';
+
 /** Used outside production only, so local runs and tests need no setup. Rejected in production. */
 export const DEV_PSEUDONYM_SECRET =
   'dev-only-pseudonym-secret-not-for-production';
@@ -11,6 +13,8 @@ const MIN_SECRET_BYTES = 32;
 export function validateEnv(
   env: Record<string, unknown>,
 ): Record<string, unknown> {
+  // Throws on a partial or malformed connections configuration; all absent = disabled, fine.
+  loadConnectionsConfig(env);
   const production = env.NODE_ENV === 'production';
   assertOrigin(env.AUTH_BASE_URL, 'AUTH_BASE_URL');
   const secret =
