@@ -13,7 +13,6 @@ import {
   FakeWebhookNotifier,
   InMemoryClientAccessRepository,
   InMemoryClientRepository,
-  InMemoryFamilyInvitationRepository,
   InMemoryFamilyRepository,
   InMemoryRefreshTokenRepository,
   InMemoryUserRepository,
@@ -28,7 +27,6 @@ export async function familyHarness() {
   const clients = new InMemoryClientRepository();
   const explicitAccess = new InMemoryClientAccessRepository();
   const families = new InMemoryFamilyRepository();
-  const invitations = new InMemoryFamilyInvitationRepository(families);
   const refreshTokens = new InMemoryRefreshTokenRepository();
   const notifier = new FakeWebhookNotifier();
   const emailSender = new FakeEmailSender();
@@ -42,12 +40,7 @@ export async function familyHarness() {
     notifier,
     clientAccess,
   );
-  const viewBuilder = new FamilyViewBuilder(
-    families,
-    invitations,
-    users,
-    clients,
-  );
+  const viewBuilder = new FamilyViewBuilder(families, users, clients);
 
   const addUser = (id: string, name: string) =>
     users.save(
@@ -113,7 +106,6 @@ export async function familyHarness() {
     clients,
     explicitAccess,
     families,
-    invitations,
     refreshTokens,
     notifier,
     emailSender,

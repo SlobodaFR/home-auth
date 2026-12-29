@@ -6,6 +6,8 @@ import request from 'supertest';
 import { AccessRevocation } from '../../application/access/access-revocation';
 import { EffectiveClientAccess } from '../../application/access/effective-client-access';
 import {
+  AddOrChangeFamilyMemberUseCase,
+  AdminRemoveFamilyMemberUseCase,
   AttachClientUseCase,
   CreateFamilyUseCase,
   DetachClientUseCase,
@@ -13,12 +15,6 @@ import {
   ListClientFamilyAccessUseCase,
   ListFamiliesUseCase,
 } from '../../application/family/admin-families.use-cases';
-import {
-  AcceptInvitationUseCase,
-  CancelInvitationUseCase,
-  DeclineInvitationUseCase,
-  InviteMemberUseCase,
-} from '../../application/family/family-invitations.use-cases';
 import { FamilyViewBuilder } from '../../application/family/family-view';
 import { GetMyFamilyUseCase } from '../../application/family/get-my-family.use-case';
 import {
@@ -30,9 +26,7 @@ import {
 import { connectionHarness } from '../../application/test/connection-harness';
 import { ConnectionDisposal } from '../../application/connection/connection-disposal';
 import { ClientRepository } from '../../domain/client/client.repository';
-import { FamilyInvitationRepository } from '../../domain/family/family-invitation.repository';
 import { FamilyRepository } from '../../domain/family/family.repository';
-import { EmailSender } from '../../domain/shared/email-sender';
 import { UserRepository } from '../../domain/user/user.repository';
 import { AdminFamiliesController } from './controllers/admin-families.controller';
 import { FamiliesController } from './controllers/families.controller';
@@ -66,24 +60,20 @@ async function createApp() {
     providers: [
       GetMyFamilyUseCase,
       RenameFamilyUseCase,
-      InviteMemberUseCase,
-      CancelInvitationUseCase,
       ChangeMemberRoleUseCase,
       RemoveMemberUseCase,
       LeaveFamilyUseCase,
-      AcceptInvitationUseCase,
-      DeclineInvitationUseCase,
       ListFamiliesUseCase,
       CreateFamilyUseCase,
       DissolveFamilyUseCase,
       AttachClientUseCase,
       DetachClientUseCase,
+      AddOrChangeFamilyMemberUseCase,
+      AdminRemoveFamilyMemberUseCase,
       ListClientFamilyAccessUseCase,
       { provide: FamilyRepository, useValue: h.families },
-      { provide: FamilyInvitationRepository, useValue: h.invitations },
       { provide: ClientRepository, useValue: h.clients },
       { provide: UserRepository, useValue: h.users },
-      { provide: EmailSender, useValue: h.emailSender },
       { provide: FamilyViewBuilder, useValue: h.viewBuilder },
       { provide: AccessRevocation, useValue: h.revocation },
       { provide: ConnectionDisposal, useValue: h.disposal },
@@ -161,7 +151,8 @@ describe('families HTTP', () => {
       myRole: 'adult',
       apps: [{ name: 'Mon appli', url: 'https://app.example.com' }],
     });
-    expect(response.body.invitations).toEqual([]);
+    expect(response.body).not.toHaveProperty('invitations');
+    expect(response.body.family).not.toHaveProperty('pendingInvitations');
     expect(JSON.stringify(response.body)).not.toContain('@');
     expect(response.headers['cache-control']).toBe('no-store');
   });
@@ -172,117 +163,23 @@ describe('families HTTP', () => {
 
   it('refuses a mutation that is not same-origin (CSRF)', async () => {
     await request(app.getHttpServer())
-      .post('/families/mine/invitations')
+      .patch('/families/mine')
       .set('x-user', 'owner')
       .set('Sec-Fetch-Site', 'same-site')
-      .send({ email: 'n@example.com', name: 'N', role: 'child' })
+      .send({ name: 'Autre' })
       .expect(403);
   });
 
-  it('invites: 201, same answer for a known and an unknown address', async () => {
-    const known = await expectStatus(
-      as('owner')
-        .send('post', '/families/mine/invitations')
-        .send({ email: 'outsider@example.com', name: 'Xavier', role: 'adult' }),
-      201,
-    );
-    const unknown = await expectStatus(
-      as('owner')
-        .send('post', '/families/mine/invitations')
-        .send({ email: 'nobody@example.com', name: 'Xavier', role: 'adult' }),
-      201,
-    );
-
-    expect(Object.keys(known.body as object).sort()).toEqual(
-      Object.keys(unknown.body as object).sort(),
-    );
-    expect(known.body).toMatchObject({ role: 'adult', name: 'Xavier' });
+  it('the invitation routes are gone', async () => {
+    expect(
+      (await as('owner').send('post', '/families/mine/invitations')).status,
+    ).toBe(404);
+    expect(
+      (await as('owner').send('post', '/families/invitations/x/accept')).status,
+    ).toBe(404);
   });
 
-  it('rejects bad invitations as 400 and non-owners as 403', async () => {
-    const invite = (user: string, body: object) =>
-      as(user).send('post', '/families/mine/invitations').send(body);
-
-    const statuses = [
-      (await invite('owner', { email: 'nope', name: 'N', role: 'adult' }))
-        .status,
-      (
-        await invite('owner', {
-          email: 'n@example.com',
-          name: 'N',
-          role: 'owner',
-        })
-      ).status,
-      (
-        await invite('adult', {
-          email: 'n@example.com',
-          name: 'N',
-          role: 'child',
-        })
-      ).status,
-    ];
-
-    expect(statuses).toEqual([400, 400, 403]);
-  });
-
-  it('runs the whole invitation: invite, see it, accept, then leave', async () => {
-    await expectStatus(
-      as('owner')
-        .send('post', '/families/mine/invitations')
-        .send({ email: 'outsider@example.com', name: 'Xavier', role: 'adult' }),
-      201,
-    );
-
-    const before = await expectStatus(
-      as('outsider').get('/families/mine'),
-      200,
-    );
-    expect(before.body.family).toBeNull();
-    expect(before.body.invitations).toEqual([
-      expect.objectContaining({
-        familyName: 'Les Dupont',
-        invitedBy: 'Olivia',
-        role: 'adult',
-      }),
-    ]);
-    const id = (before.body.invitations as { id: string }[])[0].id;
-
-    const accepted = await expectStatus(
-      as('outsider').send('post', `/families/invitations/${id}/accept`),
-      200,
-    );
-    expect(accepted.body.myRole).toBe('adult');
-    await expectStatus(
-      as('outsider').send('post', `/families/invitations/${id}/accept`),
-      404,
-    );
-
-    await expectStatus(
-      as('outsider').send('post', '/families/mine/leave'),
-      204,
-    );
-    expect((await as('outsider').get('/families/mine')).body.family).toBeNull();
-  });
-
-  it('answers 404 to someone else trying to accept or decline', async () => {
-    const sent = await as('owner')
-      .send('post', '/families/mine/invitations')
-      .send({ email: 'outsider@example.com', name: 'Xavier', role: 'adult' });
-    const id = (sent.body as { id: string }).id;
-
-    const statuses = [
-      (await as('child').send('post', `/families/invitations/${id}/accept`))
-        .status,
-      (await as('child').send('post', `/families/invitations/${id}/decline`))
-        .status,
-      (await as('outsider').send('post', `/families/invitations/${id}/decline`))
-        .status,
-    ];
-
-    expect(statuses).toEqual([404, 404, 204]);
-  });
-
-  it('owner: rename, change role, remove, cancel', async () => {
+  it('owner: rename, change role, remove', async () => {
     await expectStatus(
       as('owner').send('patch', '/families/mine').send({ name: 'Les Martin' }),
       200,
@@ -313,10 +210,6 @@ describe('families HTTP', () => {
       409,
     );
     await expectStatus(
-      as('owner').send('delete', '/families/mine/invitations/ghost'),
-      404,
-    );
-    await expectStatus(
       as('child').send('delete', '/families/mine/members/adult'),
       403,
     );
@@ -341,6 +234,69 @@ describe('families HTTP', () => {
       );
     });
 
+    it('adds, changes and removes members', async () => {
+      const put = (path: string, role: string) =>
+        as('admin').send('put', path).send({ role });
+      await expectStatus(
+        put('/admin/families/f1/members/outsider', 'child'),
+        204,
+      );
+      await expectStatus(
+        put('/admin/families/f1/members/outsider', 'adult'),
+        204,
+      );
+      expect((await h.families.findMembership('outsider'))?.role).toBe('adult');
+      await expectStatus(
+        put('/admin/families/f1/members/outsider', 'owner'),
+        400,
+      );
+      await expectStatus(put('/admin/families/f1/members/outsider', 'x'), 400);
+      await expectStatus(
+        put('/admin/families/nope/members/outsider', 'adult'),
+        404,
+      );
+      await expectStatus(put('/admin/families/f1/members/ghost', 'adult'), 404);
+      const conflict = await expectStatus(
+        put('/admin/families/f1/members/owner', 'adult'),
+        409,
+      );
+      expect(conflict.body.code).toBe('OWNER_IMMUTABLE');
+      await expectStatus(
+        as('owner')
+          .send('put', '/admin/families/f1/members/outsider')
+          .send({ role: 'child' }),
+        403,
+      );
+      await expectStatus(
+        as('admin').send('delete', '/admin/families/f1/members/outsider'),
+        204,
+      );
+      await expectStatus(
+        as('admin').send('delete', '/admin/families/f1/members/outsider'),
+        404,
+      );
+      await expectStatus(
+        as('admin').send('delete', '/admin/families/f1/members/owner'),
+        409,
+      );
+    });
+
+    it('answers 409 ALREADY_IN_FAMILY for a user of another family', async () => {
+      await expectStatus(
+        as('admin')
+          .send('post', '/admin/families')
+          .send({ name: 'Les Martin', ownerUserId: 'outsider' }),
+        201,
+      );
+      const response = await expectStatus(
+        as('admin')
+          .send('put', '/admin/families/f1/members/outsider')
+          .send({ role: 'adult' }),
+        409,
+      );
+      expect(response.body.code).toBe('ALREADY_IN_FAMILY');
+    });
+
     it('lists, creates, attaches, detaches and dissolves', async () => {
       const list = await expectStatus(as('admin').get('/admin/families'), 200);
       expect(list.body).toEqual([
@@ -348,7 +304,11 @@ describe('families HTTP', () => {
           id: 'f1',
           name: 'Les Dupont',
           ownerUserId: 'owner',
-          memberCount: 3,
+          members: [
+            { userId: 'owner', role: 'owner' },
+            { userId: 'adult', role: 'adult' },
+            { userId: 'child', role: 'child' },
+          ],
           clientIds: ['app'],
         },
       ]);

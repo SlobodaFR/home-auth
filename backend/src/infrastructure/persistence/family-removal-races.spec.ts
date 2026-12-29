@@ -2,6 +2,7 @@ import { Test } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AccessRevocation } from '../../application/access/access-revocation';
 import { EffectiveClientAccess } from '../../application/access/effective-client-access';
+import { AddOrChangeFamilyMemberUseCase } from '../../application/family/admin-families.use-cases';
 import { RemoveMemberUseCase } from '../../application/family/manage-family.use-cases';
 import { RefreshTokenUseCase } from '../../application/auth/refresh-token.use-case';
 import {
@@ -16,8 +17,8 @@ import { AuthorizationCode } from '../../domain/auth/authorization-code';
 import { RefreshToken } from '../../domain/auth/refresh-token';
 import { RefreshTokenRepository } from '../../domain/auth/refresh-token.repository';
 import { Client } from '../../domain/client/client';
+import { FamilyRepository } from '../../domain/family/family.repository';
 import { Family } from '../../domain/family/family';
-import { FamilyInvitation } from '../../domain/family/family-invitation';
 import { hashSecret, hashToken } from '../../domain/shared/hash';
 import { User } from '../../domain/user/user';
 import { serializedTypeOrmRoot } from '../../test-support/serialized-typeorm';
@@ -25,7 +26,6 @@ import { ENTITIES } from './entities';
 import { MIGRATIONS } from './migrations';
 import { TypeOrmAuthorizationCodeRepository } from './repositories/typeorm-authorization-code.repository';
 import { TypeOrmClientRepository } from './repositories/typeorm-client.repository';
-import { TypeOrmFamilyInvitationRepository } from './repositories/typeorm-family-invitation.repository';
 import { TypeOrmFamilyRepository } from './repositories/typeorm-family.repository';
 import { TypeOrmRefreshTokenRepository } from './repositories/typeorm-refresh-token.repository';
 import { TypeOrmUserRepository } from './repositories/typeorm-user.repository';
@@ -64,7 +64,6 @@ async function setup() {
       TypeOrmRefreshTokenRepository,
       TypeOrmAuthorizationCodeRepository,
       TypeOrmFamilyRepository,
-      TypeOrmFamilyInvitationRepository,
     ],
   }).compile();
   const clients = moduleRef.get(TypeOrmClientRepository);
@@ -77,7 +76,7 @@ async function setup() {
     new InMemoryClientAccessRepository(),
     families,
   );
-  for (const id of ['owner', 'kid']) {
+  for (const id of ['owner', 'kid', 'other']) {
     await users.save(
       User.create({
         id,
@@ -105,18 +104,7 @@ async function setup() {
     'owner',
   );
   await families.attachClient('f1', 'app');
-  // The kid joins the way a real one does: invitation, then acceptance.
-  const invitations = moduleRef.get(TypeOrmFamilyInvitationRepository);
-  const invitation = FamilyInvitation.issue({
-    id: 'inv-kid',
-    familyId: 'f1',
-    email: 'kid@example.com',
-    name: 'kid',
-    role: 'child',
-    invitedByUserId: 'owner',
-  });
-  await invitations.replacePending(invitation);
-  await invitations.accept(invitation, 'kid', new Date());
+  await families.addMember('f1', 'kid', 'child');
   await refreshTokens.save(
     RefreshToken.issue({
       id: 'rt-1',
@@ -140,6 +128,7 @@ async function setup() {
     families,
     new AccessRevocation(clients, refreshTokens, notifier, clientAccess),
   );
+  const setMember = new AddOrChangeFamilyMemberUseCase(families, users);
   const exchange = new ExchangeCodeUseCase(
     clients,
     codes,
@@ -162,10 +151,12 @@ async function setup() {
     refreshTokens,
     notifier,
     remove,
+    setMember,
     refresh: doRefresh,
     exchange,
     codes,
     clientAccess,
+    clients,
   };
 }
 
@@ -284,6 +275,103 @@ describe('removing a family member while they refresh', () => {
           )
         : ('refused' as const);
     expect(afterwards).toBe('refused');
+    await ctx.moduleRef.close();
+  });
+});
+
+describe('changing, re-adding and adding family members concurrently', () => {
+  it('a role change held after its read loses to the removal: a clean 409, the member stays removed', async () => {
+    const ctx = await setup();
+    const setRole: FamilyRepository['setRole'] = ctx.families.setRole.bind(
+      ctx.families,
+    );
+    const held = gate();
+    const reachedSetRole = gate();
+    vi.spyOn(ctx.families, 'setRole').mockImplementation(async (...args) => {
+      reachedSetRole.release();
+      await held.opened;
+      return setRole(...args);
+    });
+
+    const changing = ctx.setMember.execute('f1', 'kid', 'adult');
+    await reachedSetRole.opened;
+    await ctx.remove.execute('owner', 'kid');
+    held.release();
+
+    await expect(changing).rejects.toMatchObject({
+      response: { code: 'MEMBERSHIP_CHANGED' },
+    });
+    expect(await ctx.families.findMembership('kid')).toBeNull();
+    expect(await ctx.refreshTokens.findAllForUser('kid')).toEqual([]);
+    await ctx.moduleRef.close();
+  });
+
+  it('a member added back while the cut-off runs keeps their refresh tokens and gets no webhook', async () => {
+    const ctx = await setup();
+    const removeMember: FamilyRepository['removeMember'] =
+      ctx.families.removeMember.bind(ctx.families);
+    const held = gate();
+    const removed = gate();
+    vi.spyOn(ctx.families, 'removeMember').mockImplementation(
+      async (...args) => {
+        const result = await removeMember(...args);
+        removed.release();
+        await held.opened;
+        return result;
+      },
+    );
+
+    const removing = ctx.remove.execute('owner', 'kid');
+    await removed.opened;
+    await ctx.setMember.execute('f1', 'kid', 'child');
+    held.release();
+    await removing;
+
+    expect(await ctx.families.findMembership('kid')).not.toBeNull();
+    expect(await ctx.refreshTokens.findAllForUser('kid')).toHaveLength(1);
+    expect(ctx.notifier.calls).toEqual([]);
+    await ctx.moduleRef.close();
+  });
+
+  it('two simultaneous adds of the same user to the same family both succeed, with one membership', async () => {
+    const ctx = await setup();
+    await ctx.families.removeMember('f1', 'kid');
+
+    await Promise.all([
+      ctx.setMember.execute('f1', 'kid', 'child'),
+      ctx.setMember.execute('f1', 'kid', 'adult'),
+    ]);
+
+    expect(
+      (await ctx.families.findAllMembers()).filter((m) => m.userId === 'kid'),
+    ).toHaveLength(1);
+    await ctx.moduleRef.close();
+  });
+
+  it('two simultaneous adds of the same user to two families: one wins, the other is 409 ALREADY_IN_FAMILY', async () => {
+    const ctx = await setup();
+    await ctx.families.removeMember('f1', 'kid');
+    await ctx.families.createWithOwner(
+      Family.create({ id: 'f2', name: 'Autres' }),
+      'other',
+    );
+
+    const results = await Promise.allSettled([
+      ctx.setMember.execute('f1', 'kid', 'child'),
+      ctx.setMember.execute('f2', 'kid', 'child'),
+    ]);
+
+    expect(results.map((r) => r.status).sort()).toEqual([
+      'fulfilled',
+      'rejected',
+    ]);
+    const lost = results.find((r) => r.status === 'rejected');
+    expect(lost?.reason).toMatchObject({
+      response: { code: 'ALREADY_IN_FAMILY' },
+    });
+    expect(
+      (await ctx.families.findAllMembers()).filter((m) => m.userId === 'kid'),
+    ).toHaveLength(1);
     await ctx.moduleRef.close();
   });
 });

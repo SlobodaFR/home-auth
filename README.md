@@ -257,7 +257,7 @@ npm run migration:generate --workspace=backend -- src/infrastructure/persistence
 npm run migration:show --workspace=backend
 ```
 
-Les tables des familles (`families`, `family_members`, `family_invitations`, `client_families`, `connections`, `client_connections`) sont
+Les tables des familles (`families`, `family_members`, `client_families`, `connections`, `client_connections`) sont
 purement additives : aucune colonne n'est ajoutée à une table existante (l'image précédente, qui ignore
 ces tables, passe encore le contrôle de schéma au démarrage). Les suppressions en cascade reposent sur
 `PRAGMA foreign_keys`, activé à la connexion.
@@ -333,9 +333,11 @@ const challenge = crypto
 - `POST /admin/clients/:id/webhook-secret` — génère ou régénère le secret de signature du webhook (`{ "webhookSecret": "<64 hex>" }`, affiché une seule fois, jamais relu : `GET /admin/clients` ne renvoie que `hasWebhookSecret`). L'ancien secret reste valide 24 h (une seconde régénération dans cette fenêtre écarte aussitôt le plus ancien)
 - `GET/POST /admin/clients/:id/access`, `DELETE /admin/clients/:id/access/:userId` — liste blanche d'accès par client (accès explicites seulement). `DELETE` répond `409 { "code": "ACCESS_FROM_FAMILY" }`, sans rien modifier, si l'utilisateur est membre d'une famille rattachée au client : l'accès se retire alors en le sortant de la famille ou en détachant le client.
 - `GET /admin/clients/:id/family-access` — accès donnés par les familles rattachées (`[{ userId, familyId, role }]`)
-- `GET/POST /admin/families` (création avec son responsable), `DELETE /admin/families/:id` (dissolution, `204`), `PUT/DELETE /admin/families/:id/clients/:clientId` (rattacher / détacher un client, idempotents, `204`) — gestion des familles
+- `GET/POST /admin/families` (création avec son responsable ; chaque famille renvoie `{ id, name, ownerUserId, members: [{ userId, role }], clientIds }`), `DELETE /admin/families/:id` (dissolution, `204`), `PUT /admin/families/:id/members/:userId` (`{ role: "adult" | "child" }` : ajoute un compte sans famille ou change le rôle d'un membre, `204` ; `404` famille ou compte inconnu, `409 ALREADY_IN_FAMILY` si le compte est dans une autre famille, `409 OWNER_IMMUTABLE` pour le responsable, `409 MEMBERSHIP_CHANGED` si le membre est retiré au même moment (réessayer), `400` rôle invalide), `DELETE /admin/families/:id/members/:userId` (retire, `204` ; `404` si non membre, `409 OWNER_IMMUTABLE`), `PUT/DELETE /admin/families/:id/clients/:clientId` (rattacher / détacher un client, idempotents, `204`) — gestion des familles
 
 ### Familles (utilisateur connecté, cookie de session)
+
+Pas de self-signup : les comptes sont créés par l'administrateur et le lien magique ne crée jamais de compte. Seul l'administrateur ajoute un compte existant (sans famille) à une famille.
 
 Une famille a un responsable (`owner`), des adultes (`adult`) et des enfants (`child`). Un utilisateur
 appartient à **au plus une** famille. Une famille peut être rattachée à des clients OAuth2 : tous ses
@@ -343,19 +345,14 @@ membres y ont alors accès, en plus de la liste blanche explicite (`client_acces
 décide de l'accès effectif (accès explicite **ou** membre d'une famille rattachée) : `/authorize`,
 `/token` (code et refresh) et `/clients/members`.
 
-- `GET /families/mine` — `{ family, invitations }` : ma famille (membres sans e-mail, rôle, applications à ouvrir ; invitations envoyées pour le responsable seulement) et les invitations reçues à mon adresse. Non mis en cache.
+- `GET /families/mine` — `{ family }` : ma famille (membres sans e-mail, rôle, applications à ouvrir), `null` sans famille. Non mis en cache.
 - `PATCH /families/mine` (responsable) — renomme
-- `POST /families/mine/invitations` (responsable) — `{ email, name, role: "adult" | "child" }`, `201` identique que l'adresse ait un compte ou non (pas d'énumération), e-mail envoyé en tâche de fond. Limites : 10 invitations en attente, 20 envois par 24 h et par famille (`429`). Valables 7 jours, réinviter la même adresse remplace l'invitation. Le compte n'est créé qu'à la vérification du lien magique ; un compte existant ne rejoint jamais sans accepter.
-- `DELETE /families/mine/invitations/:id` (responsable) — annule
 - `PATCH /families/mine/members/:userId` (responsable) — `{ role }` ; `DELETE` le retire. Le responsable ne peut être ni modifié ni retiré (`409`)
 - `POST /families/mine/leave` — un adulte quitte (`204`) ; un enfant reçoit `403` ; le responsable `409`
-- `POST /families/invitations/:id/accept` / `decline` — l'invitation doit viser l'adresse de la session (sinon `404`)
 
 Quand un membre perd son dernier accès à un client (retrait, départ, détachement, dissolution), l'ordre
 est : l'appartenance ou le rattachement, puis ses refresh tokens pour ce client, puis le webhook
-`access_revoked` du client, uniquement pour les utilisateurs qui n'ont plus aucun accès. Les invitations
-terminées ou expirées sont purgées par la tâche de purge. Après connexion, la page de callback propose
-d'abord l'invitation (`/famille`) avant de suivre `redirect` (toujours limité à `/authorize?...`).
+`access_revoked` du client, uniquement pour les utilisateurs qui n'ont plus aucun accès.
 
 ### Connexions Google
 

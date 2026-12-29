@@ -12,7 +12,7 @@ import { AddTokenReuseMarkers1794900000000 } from './migrations/1794900000000-Ad
 import { AddFamilies1795000000000 } from './migrations/1795000000000-AddFamilies';
 import { SchemaGuard } from './schema-guard';
 import { ClientFamilyOrmEntity } from './entities/client-family.orm-entity';
-import { FamilyInvitationOrmEntity } from './entities/family-invitation.orm-entity';
+import { FamilyInvitationOrmEntity } from '../../test-support/previous-release-entities';
 import { FamilyMemberOrmEntity } from './entities/family-member.orm-entity';
 import { FamilyOrmEntity } from './entities/family.orm-entity';
 import { AuthorizationCodeOrmEntity } from './entities/authorization-code.orm-entity';
@@ -272,6 +272,7 @@ describe('database migrations', () => {
       'AddTokenReuseMarkers1794900000000',
       'AddFamilies1795000000000',
       'AddConnections1795100000000',
+      'ClearFamilyInvitations1795200000000',
     ]);
     expect(
       await migrated.query(
@@ -436,7 +437,7 @@ describe('database migrations', () => {
         await ds.destroy();
       });
 
-      it('deleting a family removes its members, invitations and attachments', async () => {
+      it('deleting a family removes its members, attachments and the rows of the old invitations table', async () => {
         const ds = await seeded();
         await ds.query("DELETE FROM families WHERE id = 'f1'");
         expect(await count(ds, 'family_members')).toBe(0);
@@ -647,6 +648,94 @@ describe('database migrations', () => {
         ).rejects.toThrow(/FOREIGN KEY/);
         await ds.destroy();
       });
+    });
+  });
+
+  describe('family invitations are cleared, their table stays', () => {
+    const migrationsBefore = [
+      InitialSchema1794400000000,
+      AddClientWebhookSecrets1794600000000,
+      AddUserSessionVersion1794700000000,
+      AddRefreshTokenFamilies1794800000000,
+      AddTokenReuseMarkers1794900000000,
+      AddFamilies1795000000000,
+    ];
+
+    it('deletes the pending rows and keeps the table and every other row', async () => {
+      const file = join(mkdtempSync(join(tmpdir(), 'db-')), 'prod.sqlite');
+      const before = new DataSource({
+        type: 'better-sqlite3',
+        database: file,
+        migrations: migrationsBefore,
+      });
+      await before.initialize();
+      await before.runMigrations();
+      await before.query("INSERT INTO families (id, name) VALUES ('f1', 'A')");
+      await before.query(
+        "INSERT INTO family_invitations (id, family_id, email, name, role, invited_by_user_id, status, created_at, expires_at) VALUES ('i1', 'f1', 'a@b.c', 'N', 'child', 'u1', 'pending', datetime('now'), datetime('now'))",
+      );
+      await before.destroy();
+
+      const migrated = dataSource(file);
+      await migrated.initialize();
+      const applied = await migrated.runMigrations();
+
+      expect(applied.map((migration) => migration.name)).toContain(
+        'ClearFamilyInvitations1795200000000',
+      );
+      expect(
+        await migrated.query('SELECT COUNT(*) AS n FROM family_invitations'),
+      ).toEqual([{ n: 0 }]);
+      expect(await migrated.query('SELECT id FROM families')).toEqual([
+        { id: 'f1' },
+      ]);
+      await migrated.destroy();
+    });
+
+    it('down does nothing and does not drop the table', async () => {
+      const ds = dataSource(':memory:');
+      await ds.initialize();
+      await ds.runMigrations();
+
+      await ds.undoLastMigration();
+
+      expect(
+        await ds.query('SELECT COUNT(*) AS n FROM family_invitations'),
+      ).toEqual([{ n: 0 }]);
+      await ds.destroy();
+    });
+
+    it('lets the previous entity set, which maps the table, start on the migrated database', async () => {
+      const file = join(mkdtempSync(join(tmpdir(), 'db-')), 'prod.sqlite');
+      const migrated = dataSource(file);
+      await migrated.initialize();
+      await migrated.runMigrations();
+      await migrated.destroy();
+
+      const rolledBack = new DataSource({
+        type: 'better-sqlite3',
+        database: file,
+        entities: [
+          UserOrmEntity,
+          ClientOrmEntity,
+          ClientAccessOrmEntity,
+          AuthorizationCodeOrmEntity,
+          RefreshTokenOrmEntity,
+          MagicLinkTokenOrmEntity,
+          FamilyOrmEntity,
+          FamilyMemberOrmEntity,
+          FamilyInvitationOrmEntity,
+          ClientFamilyOrmEntity,
+        ],
+        migrations: migrationsBefore,
+        synchronize: false,
+      });
+      await rolledBack.initialize();
+
+      await expect(
+        new SchemaGuard(rolledBack).onModuleInit(),
+      ).resolves.toBeUndefined();
+      await rolledBack.destroy();
     });
   });
 });

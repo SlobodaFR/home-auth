@@ -1,3 +1,7 @@
+/**
+ * Entities of the previous release (2.5.0) that the current code no longer maps. Rollback tests
+ * need them: the old image must still boot on the migrated database (SchemaGuard).
+ */
 import {
   Column,
   Entity,
@@ -6,7 +10,7 @@ import {
   ManyToOne,
   PrimaryColumn,
 } from 'typeorm';
-import { FamilyOrmEntity } from './family.orm-entity';
+import { FamilyOrmEntity } from '../infrastructure/persistence/entities/family.orm-entity';
 
 @Entity({ name: 'family_invitations' })
 export class FamilyInvitationOrmEntity {

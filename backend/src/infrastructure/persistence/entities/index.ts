@@ -4,7 +4,6 @@ import { ClientConnectionOrmEntity } from './client-connection.orm-entity';
 import { ClientFamilyOrmEntity } from './client-family.orm-entity';
 import { ClientOrmEntity } from './client.orm-entity';
 import { ConnectionOrmEntity } from './connection.orm-entity';
-import { FamilyInvitationOrmEntity } from './family-invitation.orm-entity';
 import { FamilyMemberOrmEntity } from './family-member.orm-entity';
 import { FamilyOrmEntity } from './family.orm-entity';
 import { MagicLinkTokenOrmEntity } from './magic-link-token.orm-entity';
@@ -21,7 +20,6 @@ export const ENTITIES = [
   MagicLinkTokenOrmEntity,
   FamilyOrmEntity,
   FamilyMemberOrmEntity,
-  FamilyInvitationOrmEntity,
   ClientFamilyOrmEntity,
   ConnectionOrmEntity,
   ClientConnectionOrmEntity,

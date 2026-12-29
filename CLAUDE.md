@@ -104,8 +104,7 @@ npm run build          # build:frontend + build:backend
   refuser le démarrage à l'image précédente lors d'un rollback).
 - Perte d'accès : d'abord l'appartenance/le rattachement, puis les refresh tokens, puis le webhook
   `access_revoked`, via `AccessRevocation`, uniquement pour les utilisateurs sans autre accès.
-- Invitations : pas d'énumération (même réponse, e-mail non attendu), compte créé seulement à la
-  vérification du lien magique, acceptation atomique, aucun e-mail/nom/id brut dans les logs ni la télémétrie.
+- Pas d'ajout par e-mail : seul l'administrateur ajoute un compte existant à une famille (`/admin/families`, un compte sans famille uniquement).
 - Tables des connexions (`connections`, `client_connections`) additives, comme celles des familles.
 - Jeton de renouvellement chiffré en AES-256-GCM : jamais dans l'API, un log, la télémétrie ni un message d'erreur.
 - Droits Google : liste des agendas en lecture, événements en lecture et écriture. L'autorisation d'un client
@@ -127,4 +126,4 @@ npm run build          # build:frontend + build:backend
 - Pas d'abstraction/config "au cas où" non demandée.
 - Pas de rôles/permissions par app cliente dans ce service (reste local à chaque app, cf. `sub` du JWT).
   Seule exception : la famille (`familyId`, `familyRole` dans le jeton, uniquement pour un client rattaché).
-- Pas de self-signup public (invitation admin obligatoire, sauf bootstrap `ADMIN_EMAIL`).
+- Pas de self-signup : les comptes sont créés par l'administrateur (invitation admin d'un utilisateur, sauf bootstrap `ADMIN_EMAIL`). Le lien magique ne crée jamais de compte.

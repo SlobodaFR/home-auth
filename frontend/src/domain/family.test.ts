@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   connectionStatusLabel,
-  expiryLabel,
   familyErrorMessage,
   googleNoticeFromParam,
   roleLabel,
-  roleSentence,
+  freeAccounts,
+  sortMembers,
 } from './family';
 import { ApiError } from '../infrastructure/api-client';
 
@@ -14,18 +14,6 @@ describe('family wording', () => {
     expect(roleLabel('owner')).toBe('Responsable');
     expect(roleLabel('adult')).toBe('Adulte');
     expect(roleLabel('child')).toBe('Enfant');
-    expect(roleSentence('adult')).toBe('adulte');
-    expect(roleSentence('child')).toBe('enfant');
-  });
-
-  it('says how long an invitation stays valid', () => {
-    const now = new Date('2026-01-01T10:00:00Z');
-    const at = (ms: number) => new Date(now.getTime() + ms).toISOString();
-    const day = 24 * 3600 * 1000;
-    expect(expiryLabel(at(7 * day), now)).toBe('encore 7 jours');
-    expect(expiryLabel(at(2 * day - 1000), now)).toBe('encore 2 jours');
-    expect(expiryLabel(at(3600 * 1000), now)).toBe("expire aujourd'hui");
-    expect(expiryLabel(at(-1), now)).toBe('expirée');
   });
 });
 
@@ -33,13 +21,22 @@ describe('familyErrorMessage', () => {
   it.each([
     [403, "Tu n'as pas le droit"],
     [404, "n'existe plus"],
-    [409, 'limite'],
-    [429, "Trop d'invitations"],
+    [409, "n'est pas possible"],
     [500, 'Un problème est survenu'],
   ])('explains a %i in plain French', (status, expected) => {
     expect(familyErrorMessage(new ApiError('English text', status))).toContain(
       expected,
     );
+  });
+
+  it.each([
+    ['MEMBERSHIP_CHANGED', 'a changé entre-temps'],
+    ['ALREADY_IN_FAMILY', 'déjà partie d'],
+    ['OWNER_IMMUTABLE', 'responsable'],
+  ])('explains the %s conflict', (code, expected) => {
+    expect(
+      familyErrorMessage(new ApiError('English text', 409, code)),
+    ).toContain(expected);
   });
 
   it('never shows the server wording', () => {
@@ -76,5 +73,44 @@ describe('Google connection helpers', () => {
     expect(
       familyErrorMessage(Object.assign(new Error('x'), { status: 503 })),
     ).toContain('pas disponible');
+  });
+});
+
+describe('sortMembers', () => {
+  it('puts the owner first, then adults, then children, by name, without touching the input', () => {
+    const members = [
+      { userId: 'Zoé', role: 'child' as const },
+      { userId: 'Élise', role: 'child' as const },
+      { userId: 'Bob', role: 'adult' as const },
+      { userId: 'Zed', role: 'owner' as const },
+    ];
+    expect(sortMembers(members, (id) => id).map((m) => m.userId)).toEqual([
+      'Zed',
+      'Bob',
+      'Élise',
+      'Zoé',
+    ]);
+    expect(members[0].userId).toBe('Zoé');
+  });
+});
+
+describe('freeAccounts', () => {
+  const users = [{ id: 'u1' }, { id: 'u2' }, { id: 'u3' }];
+
+  it('keeps the accounts that are in no family, owners included in the exclusion', () => {
+    const families = [
+      {
+        ownerUserId: 'u1',
+        members: [
+          { userId: 'u1', role: 'owner' as const },
+          { userId: 'u2', role: 'child' as const },
+        ],
+      },
+    ];
+    expect(freeAccounts(users, families)).toEqual([{ id: 'u3' }]);
+  });
+
+  it('keeps everyone when there is no family', () => {
+    expect(freeAccounts(users, [])).toEqual(users);
   });
 });

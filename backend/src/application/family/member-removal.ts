@@ -1,0 +1,49 @@
+import { ConflictException, NotFoundException } from '@nestjs/common';
+import { FamilyRepository } from '../../domain/family/family.repository';
+import { AccessRevocation } from '../access/access-revocation';
+
+export function ownerImmutable(): ConflictException {
+  return new ConflictException({
+    statusCode: 409,
+    error: 'Conflict',
+    code: 'OWNER_IMMUTABLE',
+    message:
+      'Le responsable de la famille ne peut ni partir, ni être retiré, ni changer de rôle.',
+  });
+}
+
+/**
+ * Membership is removed FIRST, so a refresh racing the removal already finds no access; then the
+ * refresh tokens, then the webhook, only for the clients the user no longer reaches.
+ */
+export async function cutOffFamilyAccess(
+  revocation: AccessRevocation,
+  clientIds: string[],
+  userId: string,
+): Promise<void> {
+  await revocation.revokeLostAccess(
+    clientIds.map((clientId) => ({ userId, clientId })),
+  );
+}
+
+/** Removes a member who is not the owner and cuts the access they lose. Shared by the owner and the admin. */
+export async function removeFamilyMember(
+  families: FamilyRepository,
+  revocation: AccessRevocation,
+  familyId: string,
+  targetUserId: string,
+): Promise<void> {
+  const target = await families.findMembership(targetUserId);
+  if (target?.familyId !== familyId) {
+    throw new NotFoundException('No such member');
+  }
+  if (target.role === 'owner') {
+    throw ownerImmutable();
+  }
+  // Read before the removal: a concurrent detach must not hide a client from the cut-off.
+  const clientIds = await families.findClientIds(familyId);
+  if (!(await families.removeMember(familyId, targetUserId))) {
+    throw new NotFoundException('No such member');
+  }
+  await cutOffFamilyAccess(revocation, clientIds, targetUserId);
+}

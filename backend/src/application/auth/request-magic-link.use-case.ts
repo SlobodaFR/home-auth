@@ -6,7 +6,6 @@ import {
   MagicLinkToken,
 } from '../../domain/auth/magic-link-token';
 import { MagicLinkTokenRepository } from '../../domain/auth/magic-link-token.repository';
-import { FamilyInvitationRepository } from '../../domain/family/family-invitation.repository';
 import { EmailSender } from '../../domain/shared/email-sender';
 import { hashToken } from '../../domain/shared/hash';
 import { pseudonymize } from '../../domain/shared/pseudonymize';
@@ -34,36 +33,34 @@ export class RequestMagicLinkUseCase {
     private readonly emailSender: EmailSender,
     private readonly config: ConfigService,
     private readonly telemetry: Telemetry,
-    private readonly familyInvitationRepository: FamilyInvitationRepository,
   ) {}
 
   async execute(rawEmail: string, redirect?: string): Promise<void> {
     const email = rawEmail.trim().toLowerCase();
+
     let user = await this.userRepository.findByEmail(email);
     if (!user) {
       user = await this.bootstrapAdminIfEligible(email);
+      if (!user) {
+        this.telemetry.capture({
+          name: 'magic_link_requested',
+          properties: { outcome: 'unknown' },
+        });
+        const pid = pseudonymize(
+          email,
+          this.config.getOrThrow<string>('PSEUDONYM_SECRET'),
+        );
+        this.logger.log(
+          `Magic link requested for unknown email (pid=${pid}); ignoring (no self-signup)`,
+        );
+        return;
+      }
     }
-    // An unknown address is served only while a pending invitation vouches for it. The account
-    // itself is created when the link is verified (the mailbox is then proven), never here.
-    if (!user && !(await this.hasPendingInvitation(email))) {
-      this.telemetry.capture({
-        name: 'magic_link_requested',
-        properties: { outcome: 'unknown' },
-      });
-      const pid = pseudonymize(
-        email,
-        this.config.getOrThrow<string>('PSEUDONYM_SECRET'),
-      );
-      this.logger.log(
-        `Magic link requested for unknown email (pid=${pid}); ignoring (no self-signup)`,
-      );
-      return;
-    }
-    const recipient = user?.email ?? email;
+
     const windowStart = new Date(Date.now() - LINK_BUDGET_WINDOW_MS);
     if (
       (await this.magicLinkTokenRepository.countIssuedSince(
-        recipient,
+        user.email,
         windowStart,
       )) >= MAX_LINKS_PER_EMAIL
     ) {
@@ -75,21 +72,24 @@ export class RequestMagicLinkUseCase {
           name: 'magic_link_requested',
           properties: { outcome: 'budget_exhausted' },
         },
-        user?.id,
+        user.id,
       );
       return;
     }
+
     this.telemetry.capture(
       { name: 'magic_link_requested', properties: { outcome: 'sent' } },
-      user?.id,
+      user.id,
     );
+
     const rawToken = randomBytes(32).toString('hex');
     const magicLinkToken = MagicLinkToken.issue({
       id: randomUUID(),
-      email: recipient,
+      email: user.email,
       tokenHash: hashToken(rawToken),
     });
     await this.magicLinkTokenRepository.save(magicLinkToken);
+
     const authBaseUrl = this.config.get<string>(
       'AUTH_BASE_URL',
       'http://localhost:3000',
@@ -98,29 +98,19 @@ export class RequestMagicLinkUseCase {
     if (redirect?.startsWith('/authorize?')) {
       link += `&redirect=${encodeURIComponent(redirect)}`;
     }
+
     // Fire-and-forget: waiting for delivery would make known emails answer measurably
     // slower than unknown ones, revealing which accounts exist (#24). A failed delivery is lost;
     // the user asks for a new link.
     deliverInBackground(
       this.emailSender,
       {
-        to: recipient,
+        to: user.email,
         subject: 'Votre lien de connexion',
         html: buildMagicLinkEmailHtml(link),
       },
       this.logger,
       'Magic link',
-    );
-  }
-
-  private async hasPendingInvitation(email: string): Promise<boolean> {
-    return (
-      (
-        await this.familyInvitationRepository.findPendingByEmail(
-          email,
-          new Date(),
-        )
-      ).length > 0
     );
   }
 

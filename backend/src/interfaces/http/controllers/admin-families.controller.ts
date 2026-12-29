@@ -16,14 +16,16 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import {
+  AddOrChangeFamilyMemberUseCase,
   AdminFamilyView,
+  AdminRemoveFamilyMemberUseCase,
   AttachClientUseCase,
   CreateFamilyUseCase,
   DetachClientUseCase,
   DissolveFamilyUseCase,
   ListFamiliesUseCase,
 } from '../../../application/family/admin-families.use-cases';
-import { CreateFamilyDto } from '../dto/family.dto';
+import { CreateFamilyDto, SetFamilyMemberDto } from '../dto/family.dto';
 import { AdminGuard } from '../guards/admin.guard';
 import { SameOriginGuard } from '../guards/same-origin.guard';
 import { SessionAuthGuard } from '../guards/session-auth.guard';
@@ -40,6 +42,8 @@ export class AdminFamiliesController {
     private readonly dissolveFamily: DissolveFamilyUseCase,
     private readonly attachClient: AttachClientUseCase,
     private readonly detachClient: DetachClientUseCase,
+    private readonly setMember: AddOrChangeFamilyMemberUseCase,
+    private readonly removeMember: AdminRemoveFamilyMemberUseCase,
   ) {}
 
   @Get()
@@ -62,7 +66,7 @@ export class AdminFamiliesController {
   @ApiOperation({
     summary: 'Dissolve a family',
     description:
-      'Removes members, invitations and attachments, then cuts the access of members who keep no other (refresh tokens, access_revoked webhook).',
+      'Removes members and attachments, then cuts the access of members who keep no other (refresh tokens, access_revoked webhook).',
   })
   async dissolve(@Param('id') id: string): Promise<void> {
     await this.dissolveFamily.execute(id);
@@ -88,5 +92,42 @@ export class AdminFamiliesController {
     @Param('clientId') clientId: string,
   ): Promise<void> {
     await this.detachClient.execute(id, clientId);
+  }
+
+  @Put(':id/members/:userId')
+  @HttpCode(204)
+  @ApiOperation({
+    summary:
+      'Add a user to a family, or change their role (idempotent, no webhook)',
+    description:
+      'The access is given at once; services reconcile within 15 minutes, as for an attachment.',
+  })
+  @ApiResponse({ status: 404, description: 'Unknown family or user' })
+  @ApiResponse({
+    status: 409,
+    description: 'ALREADY_IN_FAMILY (another family) or OWNER_IMMUTABLE',
+  })
+  async putMember(
+    @Param('id') id: string,
+    @Param('userId') userId: string,
+    @Body() dto: SetFamilyMemberDto,
+  ): Promise<void> {
+    await this.setMember.execute(id, userId, dto.role);
+  }
+
+  @Delete(':id/members/:userId')
+  @HttpCode(204)
+  @ApiOperation({
+    summary: 'Remove a member (not the owner)',
+    description:
+      'Cuts the access the user loses: refresh tokens, then the access_revoked webhook.',
+  })
+  @ApiResponse({ status: 404, description: 'Unknown family or not a member' })
+  @ApiResponse({ status: 409, description: 'OWNER_IMMUTABLE' })
+  async deleteMember(
+    @Param('id') id: string,
+    @Param('userId') userId: string,
+  ): Promise<void> {
+    await this.removeMember.execute(id, userId);
   }
 }

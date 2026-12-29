@@ -36,18 +36,11 @@ export class TokenPurgeScheduler
   private run(): void {
     this.purgeExpiredTokens
       .execute()
-      .then(
-        ({
-          magicLinks,
-          authorizationCodes,
-          refreshTokens,
-          familyInvitations,
-        }) => {
-          this.logger.log(
-            `Purged expired tokens: ${magicLinks.toString()} magic links, ${authorizationCodes.toString()} authorization codes, ${refreshTokens.toString()} refresh tokens, ${familyInvitations.toString()} family invitations`,
-          );
-        },
-      )
+      .then(({ magicLinks, authorizationCodes, refreshTokens }) => {
+        this.logger.log(
+          `Purged expired tokens: ${magicLinks.toString()} magic links, ${authorizationCodes.toString()} authorization codes, ${refreshTokens.toString()} refresh tokens`,
+        );
+      })
       .catch((error: unknown) => {
         // Class and SQLite code only (e.g. SQLITE_BUSY): no message, no data.
         const name = error instanceof Error ? error.name : 'unknown error';

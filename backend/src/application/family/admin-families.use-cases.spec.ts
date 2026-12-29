@@ -1,9 +1,10 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { ClientAccess } from '../../domain/client-access/client-access';
 import { Family } from '../../domain/family/family';
-import { FamilyInvitation } from '../../domain/family/family-invitation';
 import { connectionHarness } from '../test/connection-harness';
 import {
+  AddOrChangeFamilyMemberUseCase,
+  AdminRemoveFamilyMemberUseCase,
   AttachClientUseCase,
   CreateFamilyUseCase,
   DetachClientUseCase,
@@ -21,6 +22,8 @@ async function setup() {
     dissolve: new DissolveFamilyUseCase(h.families, h.revocation, h.disposal),
     attach: new AttachClientUseCase(h.families, h.clients),
     detach: new DetachClientUseCase(h.families, h.clients, h.revocation),
+    setMember: new AddOrChangeFamilyMemberUseCase(h.families, h.users),
+    removeMember: new AdminRemoveFamilyMemberUseCase(h.families, h.revocation),
     listAccess: new ListClientFamilyAccessUseCase(h.families, h.clients),
   };
 }
@@ -33,7 +36,11 @@ describe('ListFamiliesUseCase', () => {
         id: 'f1',
         name: 'Les Dupont',
         ownerUserId: 'owner',
-        memberCount: 3,
+        members: [
+          { userId: 'owner', role: 'owner' },
+          { userId: 'adult', role: 'adult' },
+          { userId: 'child', role: 'child' },
+        ],
         clientIds: ['app'],
       },
     ]);
@@ -52,7 +59,7 @@ describe('CreateFamilyUseCase', () => {
     expect(created).toMatchObject({
       name: 'Les Martin',
       ownerUserId: 'outsider',
-      memberCount: 1,
+      members: [{ userId: 'outsider', role: 'owner' }],
       clientIds: [],
     });
     expect((await h.families.findMembership('outsider'))?.role).toBe('owner');
@@ -140,18 +147,8 @@ describe('attach and detach', () => {
 });
 
 describe('DissolveFamilyUseCase', () => {
-  it('removes the family, its invitations and attachments, then cuts every member', async () => {
+  it('removes the family and its attachments, then cuts every member', async () => {
     const { dissolve, h } = await setup();
-    await h.invitations.replacePending(
-      FamilyInvitation.issue({
-        id: 'inv',
-        familyId: 'f1',
-        email: 'n@example.com',
-        name: 'N',
-        role: 'child',
-        invitedByUserId: 'owner',
-      }),
-    );
     for (const user of ['owner', 'adult', 'child']) {
       await h.issueRefresh(user, 'app');
     }
@@ -219,5 +216,122 @@ describe('ListClientFamilyAccessUseCase', () => {
     await expect(listAccess.execute('ghost')).rejects.toThrow(
       NotFoundException,
     );
+  });
+});
+
+describe('AddOrChangeFamilyMemberUseCase', () => {
+  it('adds a free account with the given role, sends no webhook and gives access at once', async () => {
+    const { setMember, h } = await setup();
+
+    await setMember.execute('f1', 'outsider', 'child');
+
+    expect(await h.families.findMembership('outsider')).toMatchObject({
+      familyId: 'f1',
+      role: 'child',
+    });
+    expect(h.notifier.calls).toEqual([]);
+    expect(await h.clientAccess.hasAccess('outsider', 'app')).toBe(true);
+  });
+
+  it('is idempotent and changes the role of a member of this very family', async () => {
+    const { setMember, h } = await setup();
+
+    await setMember.execute('f1', 'adult', 'child');
+    await setMember.execute('f1', 'adult', 'child');
+
+    expect((await h.families.findMembership('adult'))?.role).toBe('child');
+  });
+
+  it('answers 404 for an unknown family or user', async () => {
+    const { setMember } = await setup();
+
+    await expect(
+      setMember.execute('nope', 'outsider', 'adult'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      setMember.execute('f1', 'ghost', 'adult'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('answers 409 ALREADY_IN_FAMILY for a member of another family', async () => {
+    const { setMember, h } = await setup();
+    await h.families.createWithOwner(
+      Family.create({ id: 'f2', name: 'Les Martin' }),
+      'outsider',
+    );
+
+    await expect(
+      setMember.execute('f1', 'outsider', 'adult'),
+    ).rejects.toMatchObject({ response: { code: 'ALREADY_IN_FAMILY' } });
+    expect((await h.families.findMembership('outsider'))?.familyId).toBe('f2');
+  });
+
+  it('answers 409 OWNER_IMMUTABLE for the owner, in this family or another', async () => {
+    const { setMember, h } = await setup();
+    await h.families.createWithOwner(
+      Family.create({ id: 'f2', name: 'Les Martin' }),
+      'outsider',
+    );
+
+    await expect(
+      setMember.execute('f1', 'owner', 'child'),
+    ).rejects.toMatchObject({ response: { code: 'OWNER_IMMUTABLE' } });
+    // The owner of another family is "already in a family": nothing about him is revealed more.
+    await expect(
+      setMember.execute('f1', 'outsider', 'child'),
+    ).rejects.toMatchObject({ response: { code: 'ALREADY_IN_FAMILY' } });
+    expect((await h.families.findMembership('owner'))?.role).toBe('owner');
+  });
+
+  it('answers a clean error, never a 500, when the member vanishes between the insert and the read', async () => {
+    const { setMember, h } = await setup();
+    vi.spyOn(h.families, 'addMember').mockResolvedValue('taken');
+    vi.spyOn(h.families, 'findMembership').mockResolvedValue(null);
+
+    await expect(
+      setMember.execute('f1', 'outsider', 'adult'),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('answers 404 when the family is dissolved during the add (foreign key)', async () => {
+    const { setMember, h } = await setup();
+    vi.spyOn(h.families, 'addMember').mockResolvedValue('missing');
+
+    await expect(
+      setMember.execute('f1', 'outsider', 'adult'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('AdminRemoveFamilyMemberUseCase', () => {
+  it('cuts the access like the owner removal: membership first, then tokens, then webhook', async () => {
+    const { removeMember, h } = await setup();
+    await h.issueRefresh('child', 'app');
+    const memberWhenNotified: boolean[] = [];
+    vi.spyOn(h.notifier, 'notify').mockImplementation(async () => {
+      memberWhenNotified.push(
+        (await h.families.findMembership('child')) !== null,
+      );
+    });
+
+    await removeMember.execute('f1', 'child');
+
+    expect(memberWhenNotified).toEqual([false]);
+    expect(await h.refreshTokens.findAllForUser('child')).toEqual([]);
+  });
+
+  it('answers 404 for someone who is not in this family and 409 OWNER_IMMUTABLE for the owner', async () => {
+    const { removeMember, h } = await setup();
+
+    await expect(removeMember.execute('f1', 'outsider')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    await expect(removeMember.execute('nope', 'child')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    await expect(removeMember.execute('f1', 'owner')).rejects.toMatchObject({
+      response: { code: 'OWNER_IMMUTABLE' },
+    });
+    expect(await h.families.findMembership('owner')).not.toBeNull();
   });
 });

@@ -1,6 +1,4 @@
-import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { apiClient } from '../../infrastructure/api-client';
 
 const MESSAGES: Record<string, { title: string; description: string }> = {
   forbidden: {
@@ -32,7 +30,6 @@ export function AuthErrorPage() {
   const client = searchParams.get('client');
 
   const { title, description } = MESSAGES[reason] ?? DEFAULT_MESSAGE;
-  const invitationCount = useWaitingInvitations(reason === 'forbidden');
 
   return (
     <main className="bg-soft-cloud min-h-screen flex items-center justify-center p-margin-mobile md:p-margin-desktop">
@@ -46,20 +43,6 @@ export function AuthErrorPage() {
         <p className="font-body-md text-body-md text-mute mb-xl leading-relaxed">
           {description}
         </p>
-        {invitationCount > 0 && (
-          <div className="bg-soft-cloud border border-hairline rounded-lg p-md mb-xl text-left">
-            <p className="font-body-md text-body-md text-ink mb-sm">
-              Une invitation t'attend : tu peux rejoindre une famille pour avoir
-              accès à cette application.
-            </p>
-            <a
-              href="/famille"
-              className="inline-flex items-center min-h-[44px] font-button-md text-button-md text-primary hover:underline focus-visible:ring-2 focus-visible:ring-primary outline-none"
-            >
-              Voir mon invitation
-            </a>
-          </div>
-        )}
         {client && (
           <p className="font-caption text-caption text-mute mb-xl break-all">
             Application : <span className="text-charcoal">{client}</span>
@@ -74,27 +57,4 @@ export function AuthErrorPage() {
       </div>
     </main>
   );
-}
-
-/** Counts the invitations waiting for the signed-in user; 0 without session or on any failure. */
-function useWaitingInvitations(enabled: boolean): number {
-  const [count, setCount] = useState(0);
-  useEffect(() => {
-    if (!enabled) {
-      return;
-    }
-    let cancelled = false;
-    apiClient
-      .fetchMyFamily()
-      .then((mine) => {
-        if (!cancelled) {
-          setCount(mine.invitations.length);
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [enabled]);
-  return count;
 }

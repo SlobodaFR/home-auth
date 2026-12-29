@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -9,21 +8,12 @@ import { AssignableRole } from '../../domain/family/family-role';
 import { FamilyRepository } from '../../domain/family/family.repository';
 import { AccessRevocation } from '../access/access-revocation';
 import { requireMembership } from './family-guard';
+import {
+  cutOffFamilyAccess,
+  ownerImmutable,
+  removeFamilyMember,
+} from './member-removal';
 import { FamilyView, FamilyViewBuilder } from './family-view';
-
-/**
- * Membership is removed FIRST, so a refresh racing the removal already finds no access; then the
- * refresh tokens, then the webhook, only for the clients the user no longer reaches.
- */
-async function cutOffFamilyAccess(
-  revocation: AccessRevocation,
-  clientIds: string[],
-  userId: string,
-): Promise<void> {
-  await revocation.revokeLostAccess(
-    clientIds.map((clientId) => ({ userId, clientId })),
-  );
-}
 
 @Injectable()
 export class RenameFamilyUseCase {
@@ -87,21 +77,12 @@ export class RemoveMemberUseCase {
 
   async execute(userId: string, targetUserId: string): Promise<void> {
     const membership = await requireMembership(this.families, userId, 'owner');
-    const target = await this.families.findMembership(targetUserId);
-    if (target?.familyId !== membership.familyId) {
-      throw new NotFoundException('No such member');
-    }
-    if (target.role === 'owner') {
-      throw ownerImmutable();
-    }
-    // Read before the removal: a concurrent detach must not hide a client from the cut-off.
-    const clientIds = await this.families.findClientIds(membership.familyId);
-    if (
-      !(await this.families.removeMember(membership.familyId, targetUserId))
-    ) {
-      throw new NotFoundException('No such member');
-    }
-    await cutOffFamilyAccess(this.revocation, clientIds, targetUserId);
+    await removeFamilyMember(
+      this.families,
+      this.revocation,
+      membership.familyId,
+      targetUserId,
+    );
   }
 }
 
@@ -133,14 +114,4 @@ export class LeaveFamilyUseCase {
     }
     await cutOffFamilyAccess(this.revocation, clientIds, userId);
   }
-}
-
-function ownerImmutable(): ConflictException {
-  return new ConflictException({
-    statusCode: 409,
-    error: 'Conflict',
-    code: 'OWNER_IMMUTABLE',
-    message:
-      'Le responsable de la famille ne peut ni partir, ni être retiré, ni changer de rôle.',
-  });
 }
