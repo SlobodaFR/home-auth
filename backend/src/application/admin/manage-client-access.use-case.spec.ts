@@ -6,9 +6,11 @@ import {
   InMemoryClientAccessRepository,
   FakeWebhookNotifier,
   InMemoryClientRepository,
+  InMemoryFamilyRepository,
   InMemoryRefreshTokenRepository,
   InMemoryUserRepository,
 } from '../test/in-memory-repositories';
+import { Family } from '../../domain/family/family';
 import {
   GrantClientAccessUseCase,
   ListClientAccessUseCase,
@@ -22,7 +24,9 @@ describe('manage client access use-cases', () => {
     const clientAccessRepository = new InMemoryClientAccessRepository();
     const refreshTokenRepository = new InMemoryRefreshTokenRepository();
     const webhookNotifier = new FakeWebhookNotifier();
+    const familyRepository = new InMemoryFamilyRepository();
     return {
+      familyRepository,
       clientRepository,
       userRepository,
       clientAccessRepository,
@@ -37,6 +41,7 @@ describe('manage client access use-cases', () => {
       deps.clientAccessRepository,
       deps.refreshTokenRepository,
       deps.webhookNotifier,
+      deps.familyRepository,
     );
   }
 
@@ -230,6 +235,54 @@ describe('manage client access use-cases', () => {
       await expect(newRevoke(deps).execute('nope', 'user-1')).rejects.toThrow(
         'Client nope not found',
       );
+    });
+    describe('access that comes from a family', () => {
+      async function seedFamily(deps: ReturnType<typeof createDeps>) {
+        await seedClients(deps);
+        await deps.familyRepository.createWithOwner(
+          Family.create({ id: 'f1', name: 'Dupont' }),
+          'user-1',
+        );
+        await deps.familyRepository.attachClient('f1', 'memory');
+      }
+
+      it('answers 409 ACCESS_FROM_FAMILY and changes nothing', async () => {
+        const deps = createDeps();
+        await seedFamily(deps);
+
+        await expect(
+          newRevoke(deps).execute('memory', 'user-1'),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: { code: 'ACCESS_FROM_FAMILY' },
+        });
+
+        expect(deps.webhookNotifier.calls).toEqual([]);
+        expect(
+          await deps.refreshTokenRepository.findAllForUser('user-1'),
+        ).toHaveLength(3);
+        expect(
+          await deps.clientAccessRepository.exists('user-1', 'memory'),
+        ).toBe(true);
+      });
+
+      it('still answers 409 when the explicit grant exists too', async () => {
+        const deps = createDeps();
+        await seedFamily(deps);
+
+        await expect(
+          newRevoke(deps).execute('memory', 'user-1'),
+        ).rejects.toMatchObject({ status: 409 });
+      });
+
+      it('keeps the usual behaviour for a client the family is not attached to', async () => {
+        const deps = createDeps();
+        await seedFamily(deps);
+
+        await newRevoke(deps).execute('budget', 'user-1');
+
+        expect(deps.webhookNotifier.calls).toHaveLength(1);
+      });
     });
   });
 });

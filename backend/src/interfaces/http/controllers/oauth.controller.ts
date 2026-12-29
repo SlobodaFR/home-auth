@@ -232,10 +232,10 @@ export class OAuthController {
   async clientMembers(
     @Body() dto: ListClientMembersDto,
   ): Promise<ClientMembersDto> {
-    const userIds = await this.listClientMembersUseCase.execute({
+    // `families` is present only for a client attached to a family: others keep their exact answer.
+    return this.listClientMembersUseCase.execute({
       clientId: dto.client_id,
       clientSecret: dto.client_secret,
     });
-    return { userIds };
   }
 }

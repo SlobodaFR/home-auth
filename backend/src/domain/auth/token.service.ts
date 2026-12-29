@@ -4,6 +4,9 @@ export interface AccessTokenPayload {
   name: string;
   isAdmin: boolean;
   aud: string;
+  /** Only for a user in a family attached to the audience client: both or neither. */
+  familyId?: string;
+  familyRole?: 'owner' | 'adult' | 'child';
 }
 
 export interface AccessTokenClaims extends AccessTokenPayload {

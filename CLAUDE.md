@@ -96,6 +96,17 @@ npm run build          # build:frontend + build:backend
   Litestream répliquerait la perte de données.
 - Le spec `migrations.spec.ts` échoue si le schéma des migrations diffère des entités.
 
+## Familles — règles à ne pas casser
+
+- Une seule décision d'accès effectif : `EffectiveClientAccess` (accès explicite OU membre d'une famille
+  rattachée), utilisée par `/authorize`, `/token` (code et refresh) et `/clients/members`. Ne jamais la dupliquer.
+- Tables des familles additives : aucune nouvelle colonne sur une table existante (SchemaGuard ferait
+  refuser le démarrage à l'image précédente lors d'un rollback).
+- Perte d'accès : d'abord l'appartenance/le rattachement, puis les refresh tokens, puis le webhook
+  `access_revoked`, via `AccessRevocation`, uniquement pour les utilisateurs sans autre accès.
+- Invitations : pas d'énumération (même réponse, e-mail non attendu), compte créé seulement à la
+  vérification du lien magique, acceptation atomique, aucun e-mail/nom/id brut dans les logs ni la télémétrie.
+
 ## Sécurité — points d'attention
 
 - `client_secret` : ne jamais logger, retourné en clair une seule fois à la création.
@@ -108,4 +119,5 @@ npm run build          # build:frontend + build:backend
 
 - Pas d'abstraction/config "au cas où" non demandée.
 - Pas de rôles/permissions par app cliente dans ce service (reste local à chaque app, cf. `sub` du JWT).
+  Seule exception : la famille (`familyId`, `familyRole` dans le jeton, uniquement pour un client rattaché).
 - Pas de self-signup public (invitation admin obligatoire, sauf bootstrap `ADMIN_EMAIL`).

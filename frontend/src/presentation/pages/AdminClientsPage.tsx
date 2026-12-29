@@ -3,6 +3,8 @@ import {
   AdminClient,
   AdminClientSummary,
   AdminUser,
+  ApiError,
+  ClientFamilyAccess,
   apiClient,
 } from '../../infrastructure/api-client';
 import { Modal } from '../components/Modal';
@@ -593,13 +595,19 @@ function ClientAccessPanel({
   onError: (message: string) => void;
 }) {
   const [allowedUserIds, setAllowedUserIds] = useState<string[]>([]);
+  const [familyAccess, setFamilyAccess] = useState<ClientFamilyAccess[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedUserId, setSelectedUserId] = useState('');
 
   // Reloads after grant/revoke keep the list on screen (and the focus in the modal).
   async function load() {
     try {
-      setAllowedUserIds(await apiClient.fetchClientAccess(clientId));
+      const [explicit, viaFamilies] = await Promise.all([
+        apiClient.fetchClientAccess(clientId),
+        apiClient.fetchClientFamilyAccess(clientId),
+      ]);
+      setAllowedUserIds(explicit);
+      setFamilyAccess(viaFamilies);
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Erreur inconnue');
     } finally {
@@ -631,7 +639,13 @@ function ClientAccessPanel({
       await apiClient.revokeClientAccess(clientId, userId);
       await Promise.all([load(), onChange()]);
     } catch (err) {
-      onError(err instanceof Error ? err.message : 'Erreur inconnue');
+      onError(
+        err instanceof ApiError && err.status === 409
+          ? "Cet utilisateur a aussi acces par une famille rattachee a l'application : retirez-le de la famille ou detachez l'application de la famille."
+          : err instanceof Error
+            ? err.message
+            : 'Erreur inconnue',
+      );
     }
   }
 
@@ -674,6 +688,31 @@ function ClientAccessPanel({
         )}
       </ul>
 
+      <p className="font-label-sm text-label-sm text-charcoal uppercase tracking-wider">
+        Acces par une famille
+      </p>
+      <ul className="flex flex-col gap-xs">
+        {familyAccess.map((access) => {
+          const member = users.find((user) => user.id === access.userId);
+          return (
+            <li
+              key={access.userId}
+              className="font-body-md text-body-md text-ink min-w-0 truncate"
+            >
+              {member ? `${member.name} (${member.email})` : access.userId}{' '}
+              <span className="font-caption text-caption text-mute">
+                ({FAMILY_ROLE_LABELS[access.role]})
+              </span>
+            </li>
+          );
+        })}
+        {familyAccess.length === 0 && (
+          <li className="font-caption text-caption text-mute">
+            Aucun acces par une famille. Le rattachement se gere dans Familles.
+          </li>
+        )}
+      </ul>
+
       {availableUsers.length > 0 && (
         <form
           onSubmit={(event) => void handleGrant(event)}
@@ -702,3 +741,9 @@ function ClientAccessPanel({
     </div>
   );
 }
+
+const FAMILY_ROLE_LABELS: Record<ClientFamilyAccess['role'], string> = {
+  owner: 'responsable',
+  adult: 'adulte',
+  child: 'enfant',
+};

@@ -8,8 +8,8 @@ import {
 import { AuthorizationCode } from '../../domain/auth/authorization-code';
 import { AuthorizationCodeRepository } from '../../domain/auth/authorization-code.repository';
 import { ClientRepository } from '../../domain/client/client.repository';
-import { ClientAccessRepository } from '../../domain/client-access/client-access.repository';
 import { hashToken } from '../../domain/shared/hash';
+import { EffectiveClientAccess } from '../access/effective-client-access';
 
 export interface AuthorizeInput {
   userId: string;
@@ -23,7 +23,7 @@ export interface AuthorizeInput {
 export class AuthorizeUseCase {
   constructor(
     private readonly clientRepository: ClientRepository,
-    private readonly clientAccessRepository: ClientAccessRepository,
+    private readonly clientAccess: EffectiveClientAccess,
     private readonly authorizationCodeRepository: AuthorizationCodeRepository,
   ) {}
 
@@ -36,7 +36,7 @@ export class AuthorizeUseCase {
       throw new BadRequestException('Invalid redirect_uri');
     }
 
-    const hasAccess = await this.clientAccessRepository.exists(
+    const hasAccess = await this.clientAccess.hasAccess(
       input.userId,
       input.clientId,
     );

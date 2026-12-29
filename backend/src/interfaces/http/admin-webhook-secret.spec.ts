@@ -9,6 +9,7 @@ import {
   ListClientAccessUseCase,
   RevokeClientAccessUseCase,
 } from '../../application/admin/manage-client-access.use-case';
+import { ListClientFamilyAccessUseCase } from '../../application/family/admin-families.use-cases';
 import { RegenerateWebhookSecretUseCase } from '../../application/admin/regenerate-webhook-secret.use-case';
 import { UpdateClientUseCase } from '../../application/admin/update-client.use-case';
 import {
@@ -56,6 +57,7 @@ async function createApp() {
       { provide: GrantClientAccessUseCase, useValue: {} },
       { provide: RevokeClientAccessUseCase, useValue: {} },
       { provide: ListClientAccessUseCase, useValue: {} },
+      { provide: ListClientFamilyAccessUseCase, useValue: {} },
     ],
   })
     .overrideGuard(SameOriginGuard)

@@ -193,6 +193,11 @@ npm run migration:generate --workspace=backend -- src/infrastructure/persistence
 npm run migration:show --workspace=backend
 ```
 
+Les tables des familles (`families`, `family_members`, `family_invitations`, `client_families`) sont
+purement additives : aucune colonne n'est ajoutée à une table existante (l'image précédente, qui ignore
+ces tables, passe encore le contrôle de schéma au démarrage). Les suppressions en cascade reposent sur
+`PRAGMA foreign_keys`, activé à la connexion.
+
 Chaque migration est relue, puis ajoutée à `MIGRATIONS` (`backend/src/infrastructure/persistence/migrations/index.ts`).
 
 Ces commandes tournent en local, sur le code compilé (`tsc`), avec `DATABASE_PATH` pointant sur la base visée : l'image de production ne contient ni les sources ni les outils de dev. Au démarrage, le service refuse de démarrer si, après les migrations, le schéma diffère des entités.
@@ -262,7 +267,31 @@ const challenge = crypto
 - `POST /admin/users/:id/revoke-sessions` — déconnecte l'utilisateur de tous ses appareils (même effet que son propre logout : sessions SSO invalidées, refresh tokens révoqués, clients notifiés). `204`, ou `404` si l'utilisateur est inconnu. Les access tokens déjà émis restent valables jusqu'à leur expiration (15 min).
 - `GET/POST/PATCH/DELETE /admin/clients` — gestion des clients OAuth2 (secret affiché une seule fois à la création)
 - `POST /admin/clients/:id/webhook-secret` — génère ou régénère le secret de signature du webhook (`{ "webhookSecret": "<64 hex>" }`, affiché une seule fois, jamais relu : `GET /admin/clients` ne renvoie que `hasWebhookSecret`). L'ancien secret reste valide 24 h (une seconde régénération dans cette fenêtre écarte aussitôt le plus ancien)
-- `GET/POST /admin/clients/:id/access`, `DELETE /admin/clients/:id/access/:userId` — liste blanche d'accès par client
+- `GET/POST /admin/clients/:id/access`, `DELETE /admin/clients/:id/access/:userId` — liste blanche d'accès par client (accès explicites seulement). `DELETE` répond `409 { "code": "ACCESS_FROM_FAMILY" }`, sans rien modifier, si l'utilisateur est membre d'une famille rattachée au client : l'accès se retire alors en le sortant de la famille ou en détachant le client.
+- `GET /admin/clients/:id/family-access` — accès donnés par les familles rattachées (`[{ userId, familyId, role }]`)
+- `GET/POST /admin/families` (création avec son responsable), `DELETE /admin/families/:id` (dissolution, `204`), `PUT/DELETE /admin/families/:id/clients/:clientId` (rattacher / détacher un client, idempotents, `204`) — gestion des familles
+
+### Familles (utilisateur connecté, cookie de session)
+
+Une famille a un responsable (`owner`), des adultes (`adult`) et des enfants (`child`). Un utilisateur
+appartient à **au plus une** famille. Une famille peut être rattachée à des clients OAuth2 : tous ses
+membres y ont alors accès, en plus de la liste blanche explicite (`client_access`). Un seul endroit
+décide de l'accès effectif (accès explicite **ou** membre d'une famille rattachée) : `/authorize`,
+`/token` (code et refresh) et `/clients/members`.
+
+- `GET /families/mine` — `{ family, invitations }` : ma famille (membres sans e-mail, rôle, applications à ouvrir ; invitations envoyées pour le responsable seulement) et les invitations reçues à mon adresse. Non mis en cache.
+- `PATCH /families/mine` (responsable) — renomme
+- `POST /families/mine/invitations` (responsable) — `{ email, name, role: "adult" | "child" }`, `201` identique que l'adresse ait un compte ou non (pas d'énumération), e-mail envoyé en tâche de fond. Limites : 10 invitations en attente, 20 envois par 24 h et par famille (`429`). Valables 7 jours, réinviter la même adresse remplace l'invitation. Le compte n'est créé qu'à la vérification du lien magique ; un compte existant ne rejoint jamais sans accepter.
+- `DELETE /families/mine/invitations/:id` (responsable) — annule
+- `PATCH /families/mine/members/:userId` (responsable) — `{ role }` ; `DELETE` le retire. Le responsable ne peut être ni modifié ni retiré (`409`)
+- `POST /families/mine/leave` — un adulte quitte (`204`) ; un enfant reçoit `403` ; le responsable `409`
+- `POST /families/invitations/:id/accept` / `decline` — l'invitation doit viser l'adresse de la session (sinon `404`)
+
+Quand un membre perd son dernier accès à un client (retrait, départ, détachement, dissolution), l'ordre
+est : l'appartenance ou le rattachement, puis ses refresh tokens pour ce client, puis le webhook
+`access_revoked` du client, uniquement pour les utilisateurs qui n'ont plus aucun accès. Les invitations
+terminées ou expirées sont purgées par la tâche de purge. Après connexion, la page de callback propose
+d'abord l'invitation (`/famille`) avant de suivre `redirect` (toujours limité à `/authorize?...`).
 
 ## Contrat des access tokens
 
@@ -275,6 +304,8 @@ JWT RS256 signé par la clé publiée sur `/.well-known/jwks.json`, valable 15 m
 | `sub`           | id de l'utilisateur                                                                           |
 | `email`, `name` | profil au moment de l'émission                                                                |
 | `isAdmin`       | instantané au moment de l'émission                                                            |
+| `familyId`      | id de la famille de l'utilisateur, **seulement** si elle est rattachée à ce client            |
+| `familyRole`    | `owner`, `adult` ou `child`, avec `familyId`                                                  |
 | `iat`, `exp`    | émission, expiration (+ 15 min)                                                               |
 
 Vérification attendue côté application :
@@ -289,6 +320,8 @@ await jwtVerify(token, jwks, {
 
 - **`iss`** est obligatoire : home-auth (`/userinfo`, `/me`) rejette un jeton sans `iss` ou avec un
   autre `iss`.
+- **`familyId` / `familyRole`** sont absents pour un client sans famille rattachée (jeton identique à
+  avant), et comme `isAdmin` ce sont des instantanés valables au plus 15 min.
 - **`isAdmin` est un instantané** valable au plus 15 min : un retrait des droits admin n'est vu
   qu'au renouvellement du jeton. Pour une action sensible, l'application revérifie via `GET /userinfo`.
 
@@ -328,7 +361,9 @@ perdu. Aucun événement n'est émis à l'ajout d'un membre ni à la suppression
 
 `POST /clients/members` (service à service, `{ "client_id", "client_secret" }` dans le corps, comme
 `/token`) répond `200 { "userIds": ["..."] }` : les membres actuels du client appelant (jamais ceux des
-autres), `Cache-Control: no-store`, `401` si les identifiants sont invalides. Les services s'en servent
+autres). Les membres des familles rattachées en font partie ; si le client est rattaché à au moins une
+famille, la réponse ajoute `"families": [{ "id", "members": [{ "userId", "role" }] }]` (champ absent
+sinon, réponse inchangée), `Cache-Control: no-store`, `401` si les identifiants sont invalides. Les services s'en servent
 pour se réconcilier (au démarrage puis toutes les 15 min) quand un webhook a été perdu. Un membre
 ré-ajouté n'est donc vu qu'au prochain passage (≤ 15 min). `/token` (code et refresh) refuse désormais
 un utilisateur qui n'a plus accès au client (401, sans consommer le code ni le jeton).

@@ -1,13 +1,18 @@
 import { useEffect, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
+import {
+  PostLoginDestination,
+  postLoginDestination,
+} from '../../domain/auth-redirect';
 import { apiClient } from '../../infrastructure/api-client';
 import { useAuth } from '../auth/AuthProvider';
 
 export function AuthCallbackPage() {
   const [searchParams] = useSearchParams();
   const { refresh } = useAuth();
-  const [status, setStatus] = useState<'pending' | 'success' | 'error'>(
-    'pending',
+  const [status, setStatus] = useState<'pending' | 'error'>('pending');
+  const [destination, setDestination] = useState<PostLoginDestination | null>(
+    null,
   );
 
   const token = searchParams.get('token');
@@ -22,16 +27,23 @@ export function AuthCallbackPage() {
     apiClient
       .verifyMagicLink(token)
       .then(() => refresh())
-      .then(() => setStatus('success'))
+      .then(async () => {
+        // An invitation is shown before the sign-in goes on. Failing to read it never blocks the login.
+        const invitations = await apiClient
+          .fetchMyFamily()
+          .then((mine) => mine.invitations.length > 0)
+          .catch(() => false);
+        setDestination(postLoginDestination(redirect, invitations));
+      })
       .catch(() => setStatus('error'));
-  }, [token, refresh]);
+  }, [token, redirect, refresh]);
 
-  if (status === 'success') {
-    if (redirect?.startsWith('/authorize?')) {
-      window.location.href = redirect;
-      return null;
-    }
-    return <Navigate to="/" replace />;
+  if (destination?.kind === 'authorize') {
+    window.location.href = destination.href;
+    return null;
+  }
+  if (destination?.kind === 'app') {
+    return <Navigate to={destination.to} replace />;
   }
 
   if (status === 'error') {

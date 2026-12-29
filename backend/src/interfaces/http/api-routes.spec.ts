@@ -51,6 +51,8 @@ describe('API_ROUTES (excluded from the SPA fallback)', () => {
     '/admin',
     '/admin/users',
     '/admin/clients/c1/access',
+    '/admin/families',
+    '/families/mine',
     '/docs',
     '/docs/swagger-ui.css',
     '/healthz',
@@ -67,6 +69,8 @@ describe('API_ROUTES (excluded from the SPA fallback)', () => {
     '/auth/callback?token=abc',
     '/consent/x',
     '/logout/confirm?client_id=x',
+    '/famille',
+    '/famille?redirect=%2Fauthorize%3Fclient_id%3Da',
     // Trailing slash: not the API route, so it reaches the SPA (intentional).
     '/logout/',
   ])('leaves %s to the SPA', async (url) => {

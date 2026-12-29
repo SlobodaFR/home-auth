@@ -4,8 +4,10 @@ import { RequireAuth } from './auth/RequireAuth';
 import { Header } from './components/Header';
 import { AdminClientsPage } from './pages/AdminClientsPage';
 import { AdminUsersPage } from './pages/AdminUsersPage';
+import { AdminFamiliesPage } from './pages/AdminFamiliesPage';
 import { AuthCallbackPage } from './pages/AuthCallbackPage';
 import { AuthErrorPage } from './pages/AuthErrorPage';
+import { FamilyPage } from './pages/FamilyPage';
 import { LogoutConfirmPage } from './pages/LogoutConfirmPage';
 import { LoginPage } from './pages/LoginPage';
 import { ProfilePage } from './pages/ProfilePage';
@@ -29,6 +31,17 @@ export default function App() {
         }
       />
       <Route
+        path="/famille"
+        element={
+          <RequireAuth>
+            <div className="text-ink min-h-screen">
+              <Header />
+              <FamilyPage />
+            </div>
+          </RequireAuth>
+        }
+      />
+      <Route
         path="/admin/users"
         element={
           <RequireAdmin>
@@ -46,6 +59,17 @@ export default function App() {
             <div className="text-ink min-h-screen">
               <Header />
               <AdminClientsPage />
+            </div>
+          </RequireAdmin>
+        }
+      />
+      <Route
+        path="/admin/families"
+        element={
+          <RequireAdmin>
+            <div className="text-ink min-h-screen">
+              <Header />
+              <AdminFamiliesPage />
             </div>
           </RequireAdmin>
         }

@@ -8,6 +8,14 @@ import { InitialSchema1794400000000 } from './migrations/1794400000000-InitialSc
 import { AddClientWebhookSecrets1794600000000 } from './migrations/1794600000000-AddClientWebhookSecrets';
 import { AddUserSessionVersion1794700000000 } from './migrations/1794700000000-AddUserSessionVersion';
 import { AddRefreshTokenFamilies1794800000000 } from './migrations/1794800000000-AddRefreshTokenFamilies';
+import { AddTokenReuseMarkers1794900000000 } from './migrations/1794900000000-AddTokenReuseMarkers';
+import { SchemaGuard } from './schema-guard';
+import { AuthorizationCodeOrmEntity } from './entities/authorization-code.orm-entity';
+import { ClientAccessOrmEntity } from './entities/client-access.orm-entity';
+import { ClientOrmEntity } from './entities/client.orm-entity';
+import { MagicLinkTokenOrmEntity } from './entities/magic-link-token.orm-entity';
+import { RefreshTokenOrmEntity } from './entities/refresh-token.orm-entity';
+import { UserOrmEntity } from './entities/user.orm-entity';
 
 function dataSource(database: string, synchronize = false): DataSource {
   return new DataSource({
@@ -257,6 +265,7 @@ describe('database migrations', () => {
 
     expect(applied.map((migration) => migration.name)).toEqual([
       'AddTokenReuseMarkers1794900000000',
+      'AddFamilies1795000000000',
     ]);
     expect(
       await migrated.query(
@@ -272,5 +281,191 @@ describe('database migrations', () => {
       (await migrated.driver.createSchemaBuilder().log()).upQueries,
     ).toEqual([]);
     await migrated.destroy();
+  });
+
+  describe('families (additive)', () => {
+    // The entity set of the previous release: the image a rollback would start.
+    const PREVIOUS_ENTITIES = [
+      UserOrmEntity,
+      ClientOrmEntity,
+      ClientAccessOrmEntity,
+      AuthorizationCodeOrmEntity,
+      RefreshTokenOrmEntity,
+      MagicLinkTokenOrmEntity,
+    ];
+
+    async function previousRelease(file: string): Promise<DataSource> {
+      const before = new DataSource({
+        type: 'better-sqlite3',
+        database: file,
+        migrations: [
+          InitialSchema1794400000000,
+          AddClientWebhookSecrets1794600000000,
+          AddUserSessionVersion1794700000000,
+          AddRefreshTokenFamilies1794800000000,
+          AddTokenReuseMarkers1794900000000,
+        ],
+      });
+      await before.initialize();
+      await before.runMigrations();
+      return before;
+    }
+
+    const columnsOf = async (ds: DataSource, table: string) =>
+      (await ds.query<{ name: string }[]>(`PRAGMA table_info("${table}")`)).map(
+        (column) => column.name,
+      );
+
+    it('adds tables only: no column of an existing table changes, rows are kept', async () => {
+      const file = join(mkdtempSync(join(tmpdir(), 'db-')), 'prod.sqlite');
+      const before = await previousRelease(file);
+      await before.query(
+        "INSERT INTO users (id, email, name, is_admin, created_at) VALUES ('u1', 'a@example.com', 'Alice', 1, datetime('now'))",
+      );
+      const existing = [
+        'users',
+        'clients',
+        'client_access',
+        'authorization_codes',
+        'refresh_tokens',
+        'magic_link_tokens',
+      ];
+      const columnsBefore = await Promise.all(
+        existing.map((table) => columnsOf(before, table)),
+      );
+      await before.destroy();
+
+      const migrated = dataSource(file);
+      await migrated.initialize();
+      await migrated.runMigrations();
+
+      expect(
+        await Promise.all(existing.map((table) => columnsOf(migrated, table))),
+      ).toEqual(columnsBefore);
+      expect(await migrated.query('SELECT id FROM users')).toEqual([
+        { id: 'u1' },
+      ]);
+      expect(
+        (await migrated.driver.createSchemaBuilder().log()).upQueries,
+      ).toEqual([]);
+      await migrated.destroy();
+    });
+
+    it('lets the previous entity set start on the migrated database (SchemaGuard)', async () => {
+      const file = join(mkdtempSync(join(tmpdir(), 'db-')), 'prod.sqlite');
+      await (await previousRelease(file)).destroy();
+      const migrated = dataSource(file);
+      await migrated.initialize();
+      await migrated.runMigrations();
+      await migrated.query(
+        "INSERT INTO users (id, email, name, is_admin, created_at) VALUES ('u1', 'a@example.com', 'Alice', 1, datetime('now'))",
+      );
+      await migrated.query(
+        "INSERT INTO families (id, name) VALUES ('f1', 'Dupont')",
+      );
+      await migrated.destroy();
+
+      const rolledBack = new DataSource({
+        type: 'better-sqlite3',
+        database: file,
+        entities: PREVIOUS_ENTITIES,
+        migrations: [
+          InitialSchema1794400000000,
+          AddClientWebhookSecrets1794600000000,
+          AddUserSessionVersion1794700000000,
+          AddRefreshTokenFamilies1794800000000,
+          AddTokenReuseMarkers1794900000000,
+        ],
+        synchronize: false,
+      });
+      await rolledBack.initialize();
+      await rolledBack.runMigrations();
+
+      await expect(
+        new SchemaGuard(rolledBack).onModuleInit(),
+      ).resolves.toBeUndefined();
+      await rolledBack.destroy();
+    });
+
+    describe('ON DELETE CASCADE really cascades under SQLite', () => {
+      async function seeded(): Promise<DataSource> {
+        const ds = dataSource(':memory:');
+        await ds.initialize();
+        await ds.runMigrations();
+        for (const id of ['u1', 'u2']) {
+          await ds.query(
+            "INSERT INTO users (id, email, name, is_admin, created_at) VALUES (?, ?, 'X', 0, datetime('now'))",
+            [id, `${id}@example.com`],
+          );
+        }
+        await ds.query(
+          "INSERT INTO clients (id, name, client_secret_hash, redirect_uris, created_at) VALUES ('app', 'App', 'h', '[]', datetime('now'))",
+        );
+        await ds.query("INSERT INTO families (id, name) VALUES ('f1', 'A')");
+        await ds.query(
+          "INSERT INTO family_members (user_id, family_id, role) VALUES ('u1', 'f1', 'owner'), ('u2', 'f1', 'adult')",
+        );
+        await ds.query(
+          "INSERT INTO family_invitations (id, family_id, email, name, role, invited_by_user_id, status, created_at, expires_at) VALUES ('i1', 'f1', 'a@b.c', 'N', 'child', 'u1', 'pending', datetime('now'), datetime('now'))",
+        );
+        await ds.query(
+          "INSERT INTO client_families (family_id, client_id) VALUES ('f1', 'app')",
+        );
+        return ds;
+      }
+      const count = async (ds: DataSource, table: string) =>
+        (
+          await ds.query<{ n: number }[]>(
+            `SELECT COUNT(*) AS n FROM "${table}"`,
+          )
+        )[0].n;
+
+      it('enforces foreign keys: no member of an unknown family', async () => {
+        const ds = await seeded();
+        await expect(
+          ds.query(
+            "INSERT INTO family_members (user_id, family_id, role) VALUES ('ghost', 'f1', 'adult')",
+          ),
+        ).rejects.toThrow(/FOREIGN KEY/);
+        await ds.destroy();
+      });
+
+      it('deleting a family removes its members, invitations and attachments', async () => {
+        const ds = await seeded();
+        await ds.query("DELETE FROM families WHERE id = 'f1'");
+        expect(await count(ds, 'family_members')).toBe(0);
+        expect(await count(ds, 'family_invitations')).toBe(0);
+        expect(await count(ds, 'client_families')).toBe(0);
+        expect(await count(ds, 'users')).toBe(2);
+        await ds.destroy();
+      });
+
+      it('deleting a client removes its attachments only', async () => {
+        const ds = await seeded();
+        await ds.query("DELETE FROM clients WHERE id = 'app'");
+        expect(await count(ds, 'client_families')).toBe(0);
+        expect(await count(ds, 'family_members')).toBe(2);
+        await ds.destroy();
+      });
+
+      it('deleting a user removes their membership only', async () => {
+        const ds = await seeded();
+        await ds.query("DELETE FROM users WHERE id = 'u2'");
+        expect(await count(ds, 'family_members')).toBe(1);
+        expect(await count(ds, 'families')).toBe(1);
+        await ds.destroy();
+      });
+
+      it('a user cannot belong to two families', async () => {
+        const ds = await seeded();
+        await ds.query("INSERT INTO families (id, name) VALUES ('f2', 'B')");
+        await expect(
+          ds.query(
+            "INSERT INTO family_members (user_id, family_id, role) VALUES ('u1', 'f2', 'adult')",
+          ),
+        ).rejects.toThrow(/UNIQUE/);
+        await ds.destroy();
+      });
+    });
   });
 });

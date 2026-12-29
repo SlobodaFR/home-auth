@@ -62,6 +62,70 @@ describe('JwksTokenService', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  describe('family claims', () => {
+    const payload = {
+      sub: 'user-1',
+      email: 'alice@example.com',
+      name: 'Alice',
+      isAdmin: false,
+      aud: 'budget',
+    };
+
+    it('carries familyId and familyRole when given, and verifies them', async () => {
+      const keys = await createKeyProvider(join(dir, 'auth.sqlite'));
+      const service = new JwksTokenService(keys, CONFIG);
+
+      const token = await service.signAccessToken({
+        ...payload,
+        familyId: 'f1',
+        familyRole: 'adult',
+      });
+
+      expect(decodeJwt(token)).toMatchObject({
+        familyId: 'f1',
+        familyRole: 'adult',
+      });
+      expect(await service.verifyAccessToken(token, 'budget')).toMatchObject({
+        familyId: 'f1',
+        familyRole: 'adult',
+      });
+    });
+
+    it('has exactly the historical claims without a family', async () => {
+      const keys = await createKeyProvider(join(dir, 'auth.sqlite'));
+      const service = new JwksTokenService(keys, CONFIG);
+
+      const token = await service.signAccessToken(payload);
+
+      expect(Object.keys(decodeJwt(token)).sort()).toEqual([
+        'aud',
+        'email',
+        'exp',
+        'iat',
+        'isAdmin',
+        'iss',
+        'name',
+        'sub',
+      ]);
+      const verified = await service.verifyAccessToken(token, 'budget');
+      expect(verified).not.toHaveProperty('familyId');
+    });
+
+    it('ignores a family role it does not know when verifying', async () => {
+      const keys = await createKeyProvider(join(dir, 'auth.sqlite'));
+      const service = new JwksTokenService(keys, CONFIG);
+      const token = await service.signAccessToken({
+        ...payload,
+        familyId: 'f1',
+        familyRole: 'boss' as never,
+      });
+
+      expect(
+        await service.verifyAccessToken(token, 'budget'),
+      ).not.toHaveProperty('familyRole');
+    });
+  });
+
   it('signs and verifies an access token', async () => {
     const keys = await createKeyProvider(join(dir, 'auth.sqlite'));
     const service = new JwksTokenService(keys, CONFIG);

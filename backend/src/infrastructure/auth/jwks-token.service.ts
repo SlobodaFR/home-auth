@@ -8,6 +8,7 @@ import {
   JsonWebKeySet,
   TokenService,
 } from '../../domain/auth/token.service';
+import { isFamilyRole } from '../../domain/family/family-role';
 import { RsaKeyProvider } from './rsa-key-provider';
 
 @Injectable()
@@ -33,6 +34,10 @@ export class JwksTokenService extends TokenService {
       email: payload.email,
       name: payload.name,
       isAdmin: payload.isAdmin,
+      // Absent, not null, for a client without family: its tokens keep their historical shape.
+      ...(payload.familyId && payload.familyRole
+        ? { familyId: payload.familyId, familyRole: payload.familyRole }
+        : {}),
     })
       .setProtectedHeader({ alg: 'RS256', kid: this.keys.getKeyId() })
       .setIssuer(this.issuer)
@@ -72,6 +77,10 @@ export class JwksTokenService extends TokenService {
       ) {
         return null;
       }
+      const family =
+        typeof payload.familyId === 'string' && isFamilyRole(payload.familyRole)
+          ? { familyId: payload.familyId, familyRole: payload.familyRole }
+          : {};
       return {
         sub: payload.sub,
         email: payload.email,
@@ -80,6 +89,7 @@ export class JwksTokenService extends TokenService {
         aud,
         iat: payload.iat,
         exp: payload.exp,
+        ...family,
       };
     } catch {
       return null;

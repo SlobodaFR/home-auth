@@ -10,12 +10,12 @@ import {
   ACCESS_TOKEN_TTL,
   TokenService,
 } from '../../domain/auth/token.service';
-import { ClientAccessRepository } from '../../domain/client-access/client-access.repository';
 import { ClientRepository } from '../../domain/client/client.repository';
 import { hashToken, verifySecret } from '../../domain/shared/hash';
 import { FeatureFlags } from '../../domain/shared/feature-flags';
 import { Telemetry } from '../../domain/shared/telemetry';
 import { UserRepository } from '../../domain/user/user.repository';
+import { EffectiveClientAccess } from '../access/effective-client-access';
 import { TokenPair } from './exchange-code.use-case';
 import {
   REFRESH_GRACE_MS,
@@ -38,7 +38,7 @@ export class RefreshTokenUseCase {
     private readonly tokenService: TokenService,
     private readonly telemetry: Telemetry,
     private readonly featureFlags: FeatureFlags,
-    private readonly clientAccessRepository: ClientAccessRepository,
+    private readonly clientAccess: EffectiveClientAccess,
   ) {}
 
   private reportReuse(
@@ -98,9 +98,8 @@ export class RefreshTokenUseCase {
     }
 
     // Access withdrawn: refused before any rotation, the presented token is not consumed.
-    if (
-      !(await this.clientAccessRepository.exists(existing.userId, client.id))
-    ) {
+    const access = await this.clientAccess.resolve(existing.userId, client.id);
+    if (!access.allowed) {
       throw new UnauthorizedException('Invalid refresh token');
     }
 
@@ -183,6 +182,10 @@ export class RefreshTokenUseCase {
       name: user.name,
       isAdmin: user.isAdmin,
       aud: client.id,
+      ...(access.family && {
+        familyId: access.family.id,
+        familyRole: access.family.role,
+      }),
     });
 
     this.telemetry.capture(

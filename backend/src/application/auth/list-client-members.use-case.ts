@@ -1,7 +1,10 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ClientRepository } from '../../domain/client/client.repository';
-import { ClientAccessRepository } from '../../domain/client-access/client-access.repository';
 import { verifySecret } from '../../domain/shared/hash';
+import {
+  ClientMembersSnapshot,
+  EffectiveClientAccess,
+} from '../access/effective-client-access';
 
 export interface ListClientMembersInput {
   clientId: string;
@@ -17,10 +20,10 @@ export interface ListClientMembersInput {
 export class ListClientMembersUseCase {
   constructor(
     private readonly clientRepository: ClientRepository,
-    private readonly clientAccessRepository: ClientAccessRepository,
+    private readonly clientAccess: EffectiveClientAccess,
   ) {}
 
-  async execute(input: ListClientMembersInput): Promise<string[]> {
+  async execute(input: ListClientMembersInput): Promise<ClientMembersSnapshot> {
     const client = await this.clientRepository.findById(input.clientId);
     // Always verify, even for an unknown client, so timing does not reveal existing client ids.
     const secretOk = await verifySecret(
@@ -30,7 +33,6 @@ export class ListClientMembersUseCase {
     if (!client || !secretOk) {
       throw new UnauthorizedException('Invalid client credentials');
     }
-    const entries = await this.clientAccessRepository.findByClientId(client.id);
-    return entries.map((entry) => entry.userId);
+    return this.clientAccess.listMembers(client.id);
   }
 }
