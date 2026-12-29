@@ -43,8 +43,9 @@ export default function App() {
           </RequireAuth>
         }
       />
+      {/* Not under /admin: that prefix belongs to the API, so a reload would show its JSON. */}
       <Route
-        path="/admin/users"
+        path="/gestion/utilisateurs"
         element={
           <RequireAdmin>
             <div className="text-ink min-h-screen">
@@ -55,7 +56,7 @@ export default function App() {
         }
       />
       <Route
-        path="/admin/clients"
+        path="/gestion/applications"
         element={
           <RequireAdmin>
             <div className="text-ink min-h-screen">
@@ -66,7 +67,7 @@ export default function App() {
         }
       />
       <Route
-        path="/admin/families"
+        path="/gestion/familles"
         element={
           <RequireAdmin>
             <div className="text-ink min-h-screen">

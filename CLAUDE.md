@@ -104,7 +104,8 @@ npm run build          # build:frontend + build:backend
   refuser le démarrage à l'image précédente lors d'un rollback).
 - Perte d'accès : d'abord l'appartenance/le rattachement, puis les refresh tokens, puis le webhook
   `access_revoked`, via `AccessRevocation`, uniquement pour les utilisateurs sans autre accès.
-- Pas d'ajout par e-mail : seul l'administrateur ajoute un compte existant à une famille (`/admin/families`, un compte sans famille uniquement).
+- Pas d'ajout par e-mail : seul l'administrateur ajoute un compte existant à une famille (page `/gestion/familles`, un compte sans famille uniquement).
+- Une page du frontend ne porte jamais un préfixe de l'API (`API_ROUTES`) : au rechargement, le serveur répondrait du JSON. Pages d'administration sous `/gestion/…`, à lister dans `api-routes.spec.ts`.
 - Tables des connexions (`connections`, `client_connections`) additives, comme celles des familles.
 - Jeton de renouvellement chiffré en AES-256-GCM : jamais dans l'API, un log, la télémétrie ni un message d'erreur.
 - Droits Google : liste des agendas en lecture, événements en lecture et écriture. L'autorisation d'un client

@@ -401,7 +401,7 @@ function AddPeopleNote({ isAdmin }: { isAdmin: boolean }) {
         <>
           Pour ajouter ou retirer des personnes, rends-toi dans{' '}
           <Link
-            to="/admin/families"
+            to="/gestion/familles"
             className={`inline-flex items-center min-h-[44px] text-primary hover:underline ${FOCUS}`}
           >
             Familles
