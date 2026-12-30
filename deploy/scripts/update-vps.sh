@@ -7,9 +7,9 @@ IMAGE="${IMAGE:-ghcr.io/thomassloboda/auth}"
 cd "$DEPLOY_DIR/deploy"
 
 # Connecteur Cookidoo de home-remote-mcps. VERSION EPINGLEE ICI (seul endroit) : tags publies X.Y.Z, sha-<7>, latest (main).
-# A REMPLACER par la version reelle du connecteur qui porte les prerequis du contrat (README, « Connexion Cookidoo »).
+# 2.4.0 au minimum : /login y distingue un mot de passe refuse d'une panne (README, « Connexion Cookidoo »).
 COOKIDOO_CONNECTOR_IMAGE="${COOKIDOO_CONNECTOR_IMAGE:-ghcr.io/slobodafr/home-remote-mcps-cookidoo-connector}"
-COOKIDOO_CONNECTOR_TAG="${COOKIDOO_CONNECTOR_TAG:-0.0.0-a-epingler}"
+COOKIDOO_CONNECTOR_TAG="${COOKIDOO_CONNECTOR_TAG:-2.4.0}"
 
 export IMAGE
 export IMAGE_TAG
