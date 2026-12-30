@@ -10,6 +10,7 @@ import {
 } from '../../infrastructure/api-client';
 import { useAuth } from '../auth/AuthProvider';
 import { ConnectionsSection } from '../components/ConnectionsSection';
+import { CookidooSection } from '../components/CookidooSection';
 import { Modal } from '../components/Modal';
 
 const FOCUS = 'focus-visible:ring-2 focus-visible:ring-primary outline-none';
@@ -244,6 +245,7 @@ function FamilyDetails({
       </section>
 
       <ConnectionsSection role={family.myRole} />
+      <CookidooSection role={family.myRole} />
       <ConnectionsSection role={family.myRole} scope="mine" />
 
       {family.myRole === 'adult' && (

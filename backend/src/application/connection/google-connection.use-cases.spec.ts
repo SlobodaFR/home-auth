@@ -345,20 +345,26 @@ describe('unlinking and dissolving', () => {
 
   it('lists the statuses, disabled when the provider is not configured', async () => {
     const h = await connectionHarness();
+    const cookidoo = { provider: 'cookidoo', status: 'disconnected' };
     expect(await h.list.execute('child')).toEqual([
       { provider: 'google', status: 'disconnected' },
+      cookidoo,
     ]);
     await h.seed();
     expect(await h.list.execute('child')).toEqual([
       { provider: 'google', status: 'connected' },
+      cookidoo,
     ]);
     await h.connections.markExpired([...h.connections.rows.keys()][0]);
     expect(await h.list.execute('adult')).toEqual([
       { provider: 'google', status: 'expired' },
+      cookidoo,
     ]);
     h.google.enabled = false;
+    h.cookidoo.enabled = false;
     expect(await h.list.execute('owner')).toEqual([
       { provider: 'google', status: 'disabled' },
+      { provider: 'cookidoo', status: 'disabled' },
     ]);
     await expect(h.list.execute('outsider')).rejects.toBeInstanceOf(
       NotFoundException,

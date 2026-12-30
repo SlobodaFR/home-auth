@@ -123,6 +123,13 @@ npm run build          # build:frontend + build:backend
   (`google-calendar.events`) donne tout ce qui a été accordé : pas de client « lecture seule ».
 - `/confidentialite` (publique, exigée par Google) décrit ce que font home-auth et home-family des données : la
   mettre à jour dans la même PR que tout changement de donnée gardée, envoyée ou de droit demandé.
+- Cookidoo (`provider = "cookidoo"` dans `connections`, aucune migration) : comptes français seulement. Le mot de passe est gardé
+  chiffré (AES-256-GCM) pour la reconnexion automatique ; ni lui ni la session ne sortent jamais de home-auth, qui ne rend que des
+  recettes (`POST /connections/cookidoo/recipes/search|saved|get`, capacité `cookidoo.read`, 60 appels par minute et par client).
+  Variables `COOKIDOO_CONNECTOR_URL` et `COOKIDOO_CONNECTOR_SECRET`, les deux ou aucune, avec `CONNECTIONS_ENCRYPTION_KEY`.
+  Mot de passe refusé à la reconnexion : `expired`, plus aucune tentative avant qu'un parent relie. Le mot de passe n'est ni
+  journalisé, ni renvoyé, ni repris dans une erreur ; côté interface, jamais dans un état React, une URL ni un log.
+  `ConnectionDisposal` ne révoque que `google`. À dire dans `/confidentialite` : base + clé de chiffrement donnent le mot de passe.
 - Google désactivé (variables absentes) : le service démarre normalement ; configuration partielle ou clé mal formée : refus de démarrer.
 
 ## Sécurité — points d'attention

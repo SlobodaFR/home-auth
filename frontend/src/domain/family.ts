@@ -122,3 +122,54 @@ export function googleNoticeFromParam(
   }
   return null;
 }
+
+/** Status of one provider in the list; a provider the server did not list is off for us. */
+export function providerStatus(
+  connections: { provider: string; status: ConnectionStatus }[],
+  provider: string,
+): ConnectionStatus {
+  return (
+    connections.find((connection) => connection.provider === provider)
+      ?.status ?? 'disabled'
+  );
+}
+
+const COOKIDOO_STATUS_LABELS: Record<ConnectionStatus, string> = {
+  ...STATUS_LABELS,
+  expired: 'Mot de passe à ressaisir',
+};
+
+export function cookidooStatusLabel(status: ConnectionStatus): string {
+  return COOKIDOO_STATUS_LABELS[status];
+}
+
+/** Plain French for a refused Cookidoo link. Never echoes the server's wording. */
+export function cookidooErrorMessage(error: unknown): string {
+  const status =
+    error instanceof Error && 'status' in error
+      ? (error as { status: unknown }).status
+      : null;
+  const code =
+    error instanceof Error && 'code' in error
+      ? (error as { code: unknown }).code
+      : null;
+  if (code === 'INVALID_CREDENTIALS') {
+    return "Cookidoo a refusé cette adresse e-mail ou ce mot de passe. Rien n'a été changé.";
+  }
+  if (code === 'PROVIDER_UNAVAILABLE') {
+    return "Cookidoo ne répond pas pour le moment. Réessaie plus tard : rien n'a été changé.";
+  }
+  if (code === 'RATE_LIMITED') {
+    return "Trop d'essais refusés. Réessaie dans une heure.";
+  }
+  if (code === 'CONNECTIONS_DISABLED') {
+    return "La connexion à Cookidoo n'est pas disponible pour le moment.";
+  }
+  if (status === 403) {
+    return 'Seuls les adultes de la famille peuvent relier Cookidoo.';
+  }
+  if (status === 400) {
+    return "Vérifie l'adresse e-mail et le mot de passe saisis.";
+  }
+  return 'Un problème est survenu. Réessaie dans un instant.';
+}

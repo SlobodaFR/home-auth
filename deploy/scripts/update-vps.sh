@@ -6,12 +6,19 @@ IMAGE="${IMAGE:-ghcr.io/thomassloboda/auth}"
 
 cd "$DEPLOY_DIR/deploy"
 
+# Connecteur Cookidoo de home-remote-mcps. VERSION EPINGLEE ICI (seul endroit) : tags publies X.Y.Z, sha-<7>, latest (main).
+# A REMPLACER par la version reelle du connecteur qui porte les prerequis du contrat (README, « Connexion Cookidoo »).
+COOKIDOO_CONNECTOR_IMAGE="${COOKIDOO_CONNECTOR_IMAGE:-ghcr.io/slobodafr/home-remote-mcps-cookidoo-connector}"
+COOKIDOO_CONNECTOR_TAG="${COOKIDOO_CONNECTOR_TAG:-0.0.0-a-epingler}"
+
 export IMAGE
 export IMAGE_TAG
+export COOKIDOO_CONNECTOR_IMAGE
+export COOKIDOO_CONNECTOR_TAG
 
 # Convention harnais image-retention : avant le pull, fait de la place (garde 1 image par dépôt, au moins ; jamais d'image utilisée).
 sh "$DEPLOY_DIR/deploy/scripts/prune-service-images.sh" --phase pre \
-  --service auth --image ghcr.io/slobodafr/home-auth --tag "$IMAGE_TAG" --project auth-service
+  --service auth --image ghcr.io/slobodafr/home-auth --image "$COOKIDOO_CONNECTOR_IMAGE" --tag "$IMAGE_TAG" --project auth-service
 docker compose pull
 # Convention harnais docker-nonroot-volume : le volume cree par l'ancienne image (root) est rendu a l'uid 1000 de l'image
 # non root. Le service est arrete puis le volume chown, dans le deploiement (sous le verrou d'hote de deploy-vps.yml).
@@ -26,7 +33,7 @@ sh "$DEPLOY_DIR/deploy/scripts/compose-up-healthy.sh" --service auth \
   -- --remove-orphans
 # Convention harnais image-retention : après un déploiement sain uniquement (set -e), garde la courante + la précédente (retour arrière).
 sh "$DEPLOY_DIR/deploy/scripts/prune-service-images.sh" --phase post \
-  --service auth --image ghcr.io/slobodafr/home-auth --tag "$IMAGE_TAG" --project auth-service
+  --service auth --image ghcr.io/slobodafr/home-auth --image "$COOKIDOO_CONNECTOR_IMAGE" --tag "$IMAGE_TAG" --project auth-service
 
 if ! command -v caddy >/dev/null 2>&1; then
   sudo apt-get install -y -qq debian-keyring debian-archive-keyring apt-transport-https curl

@@ -125,4 +125,50 @@ describe('apiClient connections', () => {
     );
     expect(init.method).toBe(verb);
   });
+
+  it('links Cookidoo with a JSON body on PUT', async () => {
+    const fetchMock = respond(204);
+
+    await apiClient.linkCookidoo('a@example.test', 'secret-value');
+
+    const { path, init } = lastCall(fetchMock);
+    expect(path).toBe('/connections/cookidoo');
+    expect(init.method).toBe('PUT');
+    expect(init.credentials).toBe('include');
+    expect(JSON.parse(init.body as string)).toEqual({
+      email: 'a@example.test',
+      password: 'secret-value',
+    });
+  });
+
+  it('keeps the code of a refused Cookidoo link, without the password', async () => {
+    respond(422, { message: 'nope', code: 'INVALID_CREDENTIALS' });
+
+    const error: unknown = await apiClient
+      .linkCookidoo('a@example.test', 'secret-value')
+      .catch((err: unknown) => err);
+
+    expect(error).toMatchObject({ status: 422, code: 'INVALID_CREDENTIALS' });
+    expect(JSON.stringify(error)).not.toContain('secret-value');
+  });
+
+  it('unlinks Cookidoo', async () => {
+    const fetchMock = respond(204);
+
+    await apiClient.unlinkCookidoo();
+
+    const { path, init } = lastCall(fetchMock);
+    expect(path).toBe('/connections/cookidoo');
+    expect(init.method).toBe('DELETE');
+  });
+
+  it('lists the Cookidoo capability like the Google one', async () => {
+    const fetchMock = respond(204);
+
+    await apiClient.allowClientConnection('c1', 'cookidoo.read');
+
+    expect(lastCall(fetchMock).path).toBe(
+      '/admin/clients/c1/connections/cookidoo.read',
+    );
+  });
 });

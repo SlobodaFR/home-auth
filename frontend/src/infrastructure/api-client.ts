@@ -95,7 +95,7 @@ export interface ConnectionView {
   status: ConnectionStatus;
 }
 
-export type ClientCapability = 'google-calendar.events';
+export type ClientCapability = 'google-calendar.events' | 'cookidoo.read';
 
 export class ApiError extends Error {
   constructor(
@@ -367,6 +367,15 @@ export const apiClient = {
 
   async unlinkMyGoogle(): Promise<void> {
     await request('/connections/google/mine', { method: 'DELETE' });
+  },
+
+  /** The password goes in the body only: the caller clears its own copy right after. */
+  async linkCookidoo(email: string, password: string): Promise<void> {
+    await sendJson('/connections/cookidoo', 'PUT', { email, password });
+  },
+
+  async unlinkCookidoo(): Promise<void> {
+    await request('/connections/cookidoo', { method: 'DELETE' });
   },
 
   fetchClientConnections(clientId: string): Promise<string[]> {

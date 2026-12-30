@@ -33,8 +33,13 @@ export class TypeOrmConnectionRepository extends ConnectionRepository {
     return row ? toDomain(row) : null;
   }
 
-  async findAllByFamily(familyId: string): Promise<Connection[]> {
-    return (await this.repository.find({ where: { familyId } })).map(toDomain);
+  async findAllByFamily(
+    familyId: string,
+    provider: ConnectionProvider,
+  ): Promise<Connection[]> {
+    return (await this.repository.find({ where: { familyId, provider } })).map(
+      toDomain,
+    );
   }
 
   async replace(connection: Connection): Promise<void> {
@@ -54,10 +59,20 @@ export class TypeOrmConnectionRepository extends ConnectionRepository {
     });
   }
 
-  async markExpired(id: string): Promise<boolean> {
+  async markExpired(id: string, encryptedSecret?: string): Promise<boolean> {
     const result = await this.repository.update(
       { id, status: 'connected' },
-      { status: 'expired' },
+      encryptedSecret === undefined
+        ? { status: 'expired' }
+        : { status: 'expired', encryptedSecret },
+    );
+    return result.affected === 1;
+  }
+
+  async updateSecret(id: string, encryptedSecret: string): Promise<boolean> {
+    const result = await this.repository.update(
+      { id, status: 'connected' },
+      { encryptedSecret },
     );
     return result.affected === 1;
   }
@@ -66,10 +81,14 @@ export class TypeOrmConnectionRepository extends ConnectionRepository {
     await this.repository.delete({ id });
   }
 
-  countExcept(ids: readonly string[]): Promise<number> {
-    return ids.length === 0
-      ? this.repository.count()
-      : this.repository.count({ where: { id: Not(In([...ids])) } });
+  countExcept(
+    ids: readonly string[],
+    provider: ConnectionProvider,
+  ): Promise<number> {
+    return this.repository.count({
+      where:
+        ids.length === 0 ? { provider } : { provider, id: Not(In([...ids])) },
+    });
   }
 }
 

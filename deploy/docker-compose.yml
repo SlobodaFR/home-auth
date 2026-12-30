@@ -10,8 +10,49 @@ services:
     dns:
       - 1.1.1.1
       - 8.8.8.8
+    # Aucune dependance declaree envers cookidoo-connector : home-auth demarre et connecte les utilisateurs meme si
+    # ce conteneur est arrete (README, « Connexion Cookidoo »).
+    environment:
+      # Les deux ou aucune (le backend refuse sinon) : toujours poses ici, le secret est obligatoire.
+      COOKIDOO_CONNECTOR_URL: http://cookidoo-connector:8000
+      COOKIDOO_CONNECTOR_SECRET: ${COOKIDOO_CONNECTOR_SECRET:?COOKIDOO_CONNECTOR_SECRET manquant (AUTH_COOKIDOO_CONNECTOR_SECRET dans 1Password)}
+    networks:
+      - default
+      - cookidoo
     volumes:
       - auth-data:/app/backend/data
+
+  # Connecteur Cookidoo de home-remote-mcps, dans un conteneur propre a home-auth.
+  # Aucun port publie : joignable seulement par auth-service, sur le reseau `cookidoo`.
+  cookidoo-connector:
+    image: ${COOKIDOO_CONNECTOR_IMAGE}:${COOKIDOO_CONNECTOR_TAG}
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      COOKIDOO_LOG_LEVEL: INFO
+      COOKIDOO_CONNECTOR_SECRET: ${COOKIDOO_CONNECTOR_SECRET:?COOKIDOO_CONNECTOR_SECRET manquant (AUTH_COOKIDOO_CONNECTOR_SECRET dans 1Password)}
+    # /health du connecteur (sans secret), sondé depuis le conteneur, comme dans home-remote-mcps.
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'python',
+          '-c',
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)",
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
+    networks:
+      - cookidoo
+
+networks:
+  # Reseau propre au connecteur, partage avec auth-service seulement (pas `internal` : le connecteur joint cookidoo.fr).
+  cookidoo:
 
 volumes:
   auth-data:
