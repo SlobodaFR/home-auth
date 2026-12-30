@@ -5,7 +5,11 @@ import {
   randomUUID,
   timingSafeEqual,
 } from 'node:crypto';
-import { Connection } from '../../domain/connection/connection';
+import {
+  Connection,
+  ConnectionProvider,
+} from '../../domain/connection/connection';
+import { CookidooConnector } from '../../domain/connection/cookidoo-connector';
 import { ConnectionRepository } from '../../domain/connection/connection.repository';
 import { MemberConnection } from '../../domain/connection/member-connection';
 import { MemberConnectionRepository } from '../../domain/connection/member-connection.repository';
@@ -37,21 +41,36 @@ export class ListConnectionsUseCase {
     private readonly families: FamilyRepository,
     private readonly connections: ConnectionRepository,
     private readonly google: GoogleOAuth,
+    private readonly cookidoo: CookidooConnector,
   ) {}
 
+  /** The statuses only, to any member: never an e-mail, a token or a password. */
   async execute(
     userId: string,
-  ): Promise<{ provider: 'google'; status: ConnectionStatusView }[]> {
+  ): Promise<{ provider: ConnectionProvider; status: ConnectionStatusView }[]> {
     const membership = await requireMembership(this.families, userId);
-    if (!this.google.enabled) {
-      return [{ provider: 'google', status: 'disabled' }];
-    }
-    const connection = await this.connections.findByFamily(
-      membership.familyId,
-      'google',
-    );
+    const statusOf = async (
+      provider: ConnectionProvider,
+      enabled: boolean,
+    ): Promise<ConnectionStatusView> => {
+      if (!enabled) {
+        return 'disabled';
+      }
+      const connection = await this.connections.findByFamily(
+        membership.familyId,
+        provider,
+      );
+      return connection?.status ?? 'disconnected';
+    };
     return [
-      { provider: 'google', status: connection?.status ?? 'disconnected' },
+      {
+        provider: 'google',
+        status: await statusOf('google', this.google.enabled),
+      },
+      {
+        provider: 'cookidoo',
+        status: await statusOf('cookidoo', this.cookidoo.enabled),
+      },
     ];
   }
 }

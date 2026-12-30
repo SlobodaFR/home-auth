@@ -37,4 +37,15 @@ describe('/confidentialite', () => {
   it('is linked from the sign-in page', () => {
     expect(renderAt('/login')).toContain('href="/confidentialite"');
   });
+
+  it('describes the Cookidoo connection and its assumed consequence', () => {
+    const html = renderAt('/confidentialite');
+
+    expect(html).toContain('Cookidoo');
+    expect(html).toContain('mot de passe');
+    expect(html).toContain('chiffré');
+    expect(html).toContain('jamais écrire');
+    expect(html).toContain('clé de chiffrement');
+    expect(html).toContain('ne ferme pas ta session');
+  });
 });

@@ -10,6 +10,7 @@ describe('loadConnectionsConfig', () => {
     expect(loadConnectionsConfig({})).toEqual({
       encryptionKey: null,
       google: null,
+      cookidoo: null,
     });
   });
 
@@ -142,5 +143,56 @@ describe('validateEnv with connections', () => {
       validateEnv({ ...production, GOOGLE_CLIENT_ID: 'id' }),
     ).toThrow(/./);
     expect(() => validateEnv({ GOOGLE_CLIENT_ID: 'id' })).toThrow(/./);
+  });
+});
+
+describe('loadConnectionsConfig, Cookidoo connector', () => {
+  const both = {
+    CONNECTIONS_ENCRYPTION_KEY: KEY,
+    COOKIDOO_CONNECTOR_URL: 'http://cookidoo-connector:8000/',
+    COOKIDOO_CONNECTOR_SECRET: 'connector-secret',
+  };
+
+  it('is disabled when both are absent or empty', () => {
+    expect(loadConnectionsConfig({}).cookidoo).toBeNull();
+    expect(
+      loadConnectionsConfig({
+        COOKIDOO_CONNECTOR_URL: '',
+        COOKIDOO_CONNECTOR_SECRET: '',
+      }).cookidoo,
+    ).toBeNull();
+  });
+
+  it('is enabled with both and the key, the trailing slash removed', () => {
+    expect(loadConnectionsConfig(both).cookidoo).toEqual({
+      url: 'http://cookidoo-connector:8000',
+      secret: 'connector-secret',
+    });
+  });
+
+  it.each([
+    ['only the URL', { ...both, COOKIDOO_CONNECTOR_SECRET: '' }],
+    ['only the secret', { ...both, COOKIDOO_CONNECTOR_URL: '' }],
+    ['no encryption key', { ...both, CONNECTIONS_ENCRYPTION_KEY: '' }],
+    [
+      'a URL that is not http(s)',
+      { ...both, COOKIDOO_CONNECTOR_URL: 'ftp://x' },
+    ],
+    ['a URL that is not a URL', { ...both, COOKIDOO_CONNECTOR_URL: 'nope' }],
+  ])('refuses to start with %s, naming no value', (_name, env) => {
+    let message = '';
+    try {
+      loadConnectionsConfig(env);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).not.toBe('');
+    expect(message).not.toContain('connector-secret');
+  });
+
+  it('is checked at startup too', () => {
+    expect(() => validateEnv({ COOKIDOO_CONNECTOR_URL: 'http://x:1' })).toThrow(
+      /together/,
+    );
   });
 });

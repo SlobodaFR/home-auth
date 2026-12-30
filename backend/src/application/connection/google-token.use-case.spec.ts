@@ -263,7 +263,10 @@ describe('GoogleTokenUseCase', () => {
       const run = await inFlight(h, call);
 
       await h.disposal.revokeForFamily('f1');
-      for (const connection of await h.connections.findAllByFamily('f1')) {
+      for (const connection of await h.connections.findAllByFamily(
+        'f1',
+        'google',
+      )) {
         await h.connections.delete(connection.id);
       }
       await h.families.delete('f1');

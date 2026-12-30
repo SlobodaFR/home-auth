@@ -4,6 +4,7 @@ import {
   AdminClientSummary,
   AdminUser,
   ApiError,
+  ClientCapability,
   ClientFamilyAccess,
   apiClient,
 } from '../../infrastructure/api-client';
@@ -652,12 +653,15 @@ function ClientAccessPanel({
     }
   }
 
-  async function handleCalendarToggle(allowed: boolean) {
+  async function handleCapabilityToggle(
+    capability: ClientCapability,
+    allowed: boolean,
+  ) {
     try {
       if (allowed) {
-        await apiClient.allowClientConnection(clientId, CALENDAR_CAPABILITY);
+        await apiClient.allowClientConnection(clientId, capability);
       } else {
-        await apiClient.revokeClientConnection(clientId, CALENDAR_CAPABILITY);
+        await apiClient.revokeClientConnection(clientId, capability);
       }
       await load();
     } catch (err) {
@@ -736,7 +740,12 @@ function ClientAccessPanel({
         <input
           type="checkbox"
           checked={capabilities.includes(CALENDAR_CAPABILITY)}
-          onChange={(event) => void handleCalendarToggle(event.target.checked)}
+          onChange={(event) =>
+            void handleCapabilityToggle(
+              CALENDAR_CAPABILITY,
+              event.target.checked,
+            )
+          }
           className="mt-xs size-5 shrink-0 focus-visible:ring-2 focus-visible:ring-primary outline-none"
         />
         <span>
@@ -749,6 +758,25 @@ function ClientAccessPanel({
         modifier et supprimer les événements des agendas Google des familles
         rattachées à cette application, et ceux des agendas personnels de leurs
         membres.
+      </p>
+      <label className="flex items-start gap-sm min-h-[44px] font-body-md text-body-md text-ink">
+        <input
+          type="checkbox"
+          checked={capabilities.includes(COOKIDOO_CAPABILITY)}
+          onChange={(event) =>
+            void handleCapabilityToggle(
+              COOKIDOO_CAPABILITY,
+              event.target.checked,
+            )
+          }
+          className="mt-xs size-5 shrink-0 focus-visible:ring-2 focus-visible:ring-primary outline-none"
+        />
+        <span>Lire les recettes Cookidoo des familles rattachées</span>
+      </label>
+      <p role="note" className="font-caption text-caption text-error">
+        Attention : en cochant, le secret de ce client permet de lire les
+        recettes du compte Cookidoo des familles rattachées à cette application,
+        jamais d'en écrire.
       </p>
 
       {availableUsers.length > 0 && (
@@ -780,7 +808,8 @@ function ClientAccessPanel({
   );
 }
 
-const CALENDAR_CAPABILITY = 'google-calendar.events';
+const CALENDAR_CAPABILITY: ClientCapability = 'google-calendar.events';
+const COOKIDOO_CAPABILITY: ClientCapability = 'cookidoo.read';
 
 const FAMILY_ROLE_LABELS: Record<ClientFamilyAccess['role'], string> = {
   owner: 'responsable',

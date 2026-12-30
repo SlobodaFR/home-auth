@@ -8,6 +8,8 @@ export interface ConnectionsConfig {
   /** null when CONNECTIONS_ENCRYPTION_KEY is absent (then no provider can be configured). */
   encryptionKey: Buffer | null;
   google: ({ clientId: string; clientSecret: string } & GoogleEndpoints) | null;
+  /** The Cookidoo connector container: null when neither variable is set. */
+  cookidoo: { url: string; secret: string } | null;
 }
 
 export const GOOGLE_DEFAULT_ENDPOINTS: GoogleEndpoints = {
@@ -78,8 +80,9 @@ export function loadConnectionsConfig(
     tokenUrl: endpointOverride(env, production, 'tokenUrl'),
     revokeUrl: endpointOverride(env, production, 'revokeUrl'),
   };
+  const cookidoo = loadCookidoo(env, encryptionKey);
   if (!clientId && !clientSecret) {
-    return { encryptionKey, google: null };
+    return { encryptionKey, google: null, cookidoo };
   }
   if (!clientId || !clientSecret) {
     throw new Error(
@@ -89,5 +92,38 @@ export function loadConnectionsConfig(
   if (!encryptionKey) {
     throw new Error('The Google connection needs CONNECTIONS_ENCRYPTION_KEY');
   }
-  return { encryptionKey, google: { clientId, clientSecret, ...endpoints } };
+  return {
+    encryptionKey,
+    google: { clientId, clientSecret, ...endpoints },
+    cookidoo,
+  };
+}
+
+/** Both variables or none; the connector keeps a password at rest, so the key is mandatory. */
+function loadCookidoo(
+  env: Record<string, unknown>,
+  encryptionKey: Buffer | null,
+): ConnectionsConfig['cookidoo'] {
+  const url = value(env, 'COOKIDOO_CONNECTOR_URL');
+  const secret = value(env, 'COOKIDOO_CONNECTOR_SECRET');
+  if (!url && !secret) {
+    return null;
+  }
+  if (!url || !secret) {
+    throw new Error(
+      'COOKIDOO_CONNECTOR_URL and COOKIDOO_CONNECTOR_SECRET must be set together, or both left empty',
+    );
+  }
+  if (!encryptionKey) {
+    throw new Error('The Cookidoo connection needs CONNECTIONS_ENCRYPTION_KEY');
+  }
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new Error('protocol');
+    }
+  } catch {
+    throw new Error('COOKIDOO_CONNECTOR_URL must be an http(s) URL');
+  }
+  return { url: url.replace(/\/+$/, ''), secret };
 }

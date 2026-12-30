@@ -41,20 +41,21 @@ npm run build         # build frontend puis backend (copie le frontend dans back
 
 Voir [`backend/.env.example`](backend/.env.example) pour la liste complète. Points clés :
 
-| Variable                                                                 | Rôle                                                                                                                                                                                               |
-| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ADMIN_EMAIL`                                                            | Email de l'administrateur initial (bootstrap si `users` est vide)                                                                                                                                  |
-| `AUTH_BASE_URL`                                                          | URL publique du service (liens magiques, JWKS). Une origine sans chemin : elle donne le claim `iss` des access tokens                                                                              |
-| `FRONTEND_URL`                                                           | URL du SPA (redirections `/login`, `/error`). CORS n'est ouvert qu'à cette origine, et seulement si elle diffère de `AUTH_BASE_URL`. Obligatoire en production, en `https`, comme `AUTH_BASE_URL`  |
-| `RESEND_API_KEY`, `EMAIL_FROM`                                           | Envoi des liens magiques par email                                                                                                                                                                 |
-| `PSEUDONYM_SECRET`                                                       | Obligatoire en production (≥ 32 octets, `openssl rand -hex 32`) : pseudonymes des emails dans les logs et des utilisateurs dans la télémétrie. Le changer re-clé tous les pseudonymes              |
-| `POSTHOG_API_KEY`, `POSTHOG_HOST`                                        | Télémétrie anonyme vers PostHog (cloud EU par défaut). Sans clé, désactivée. Dans le projet PostHog, activer **Discard client IP data** : c'est ce réglage qui garantit qu'aucune IP n'est stockée |
-| `FEATURES_OFREP_URL`, `FEATURES_API_KEY`                                 | Feature flags home-features (voir [Feature flags](#feature-flags-home-features)). Absentes : flags désactivés, défaut du code                                                                      |
-| `CONNECTIONS_ENCRYPTION_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Connexion Google des familles, tout ou rien. Absentes : Google désactivé, le service démarre normalement. Voir [Connexion Google](#connexion-google-agendas-des-familles)                          |
-| `JWT_PRIVATE_KEY_B64`, `JWT_PUBLIC_KEY_B64`                              | Paire RSA (PEM encodé en base64, une ligne) pour signer les JWT. Absentes : paire du volume, générée et persistée si besoin. Voir [Clés de signature JWT](#clés-de-signature-jwt)                  |
-| `JWT_PRIVATE_KEY`, `JWT_PUBLIC_KEY`                                      | Idem en PEM brut ou avec des `\n` littéraux (ne pas combiner avec les `*_B64`)                                                                                                                     |
-| `DATABASE_PATH`                                                          | Chemin du fichier SQLite                                                                                                                                                                           |
-| `MINIO_*`, `AVATARS_PREFIX`                                              | Réplication Litestream + stockage des avatars sur MinIO                                                                                                                                            |
+| Variable                                                                 | Rôle                                                                                                                                                                                                |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ADMIN_EMAIL`                                                            | Email de l'administrateur initial (bootstrap si `users` est vide)                                                                                                                                   |
+| `AUTH_BASE_URL`                                                          | URL publique du service (liens magiques, JWKS). Une origine sans chemin : elle donne le claim `iss` des access tokens                                                                               |
+| `FRONTEND_URL`                                                           | URL du SPA (redirections `/login`, `/error`). CORS n'est ouvert qu'à cette origine, et seulement si elle diffère de `AUTH_BASE_URL`. Obligatoire en production, en `https`, comme `AUTH_BASE_URL`   |
+| `RESEND_API_KEY`, `EMAIL_FROM`                                           | Envoi des liens magiques par email                                                                                                                                                                  |
+| `PSEUDONYM_SECRET`                                                       | Obligatoire en production (≥ 32 octets, `openssl rand -hex 32`) : pseudonymes des emails dans les logs et des utilisateurs dans la télémétrie. Le changer re-clé tous les pseudonymes               |
+| `POSTHOG_API_KEY`, `POSTHOG_HOST`                                        | Télémétrie anonyme vers PostHog (cloud EU par défaut). Sans clé, désactivée. Dans le projet PostHog, activer **Discard client IP data** : c'est ce réglage qui garantit qu'aucune IP n'est stockée  |
+| `FEATURES_OFREP_URL`, `FEATURES_API_KEY`                                 | Feature flags home-features (voir [Feature flags](#feature-flags-home-features)). Absentes : flags désactivés, défaut du code                                                                       |
+| `CONNECTIONS_ENCRYPTION_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Connexion Google des familles, tout ou rien. Absentes : Google désactivé, le service démarre normalement. Voir [Connexion Google](#connexion-google-agendas-des-familles)                           |
+| `COOKIDOO_CONNECTOR_URL`, `COOKIDOO_CONNECTOR_SECRET`                    | Connexion Cookidoo des familles, les deux ou aucune, et `CONNECTIONS_ENCRYPTION_KEY` obligatoire. Aucune : Cookidoo désactivé. Voir [Connexion Cookidoo](#connexion-cookidoo-recettes-des-familles) |
+| `JWT_PRIVATE_KEY_B64`, `JWT_PUBLIC_KEY_B64`                              | Paire RSA (PEM encodé en base64, une ligne) pour signer les JWT. Absentes : paire du volume, générée et persistée si besoin. Voir [Clés de signature JWT](#clés-de-signature-jwt)                   |
+| `JWT_PRIVATE_KEY`, `JWT_PUBLIC_KEY`                                      | Idem en PEM brut ou avec des `\n` littéraux (ne pas combiner avec les `*_B64`)                                                                                                                      |
+| `DATABASE_PATH`                                                          | Chemin du fichier SQLite                                                                                                                                                                            |
+| `MINIO_*`, `AVATARS_PREFIX`                                              | Réplication Litestream + stockage des avatars sur MinIO                                                                                                                                             |
 
 ## Clés de signature JWT
 
@@ -257,6 +258,47 @@ Un service qui utilise les agendas (`POST /connections/google/token`, voir [API]
 - garder sa dernière copie sur `502` (ou si home-auth est injoignable) ;
 - traiter `503 CONNECTIONS_DISABLED` comme un `502`.
 
+## Connexion Cookidoo (recettes des familles)
+
+Le responsable ou un adulte relie le compte Cookidoo de la famille depuis `/famille` (adresse e-mail et mot de passe).
+**Comptes Cookidoo français uniquement.** Cookidoo n'offre ni OAuth ni accès limité : sa session, comme son mot de passe,
+donne tout le compte, en écriture aussi. home-auth ne les transmet donc **jamais** : il lit lui-même les recettes et ne
+rend que le résultat. Il garde le mot de passe chiffré (AES-256-GCM, comme les jetons Google) pour se reconnecter seul.
+
+**Conséquence assumée : la base de données et `CONNECTIONS_ENCRYPTION_KEY` réunies donnent le mot de passe Cookidoo
+de la famille. Le `client_secret` d'un client autorisé (`cookidoo.read`) et rattaché à une famille permet de lire les
+recettes de son compte Cookidoo, jamais d'y écrire.**
+
+| Variable                     | Rôle                                                                       |
+| ---------------------------- | -------------------------------------------------------------------------- |
+| `COOKIDOO_CONNECTOR_URL`     | Adresse du conteneur `cookidoo-connector` (réseau interne, voir `deploy/`) |
+| `COOKIDOO_CONNECTOR_SECRET`  | Secret partagé avec ce conteneur                                           |
+| `CONNECTIONS_ENCRYPTION_KEY` | Obligatoire dès que Cookidoo est configuré (la même clé que pour Google)   |
+
+- Les deux variables Cookidoo, ou aucune (valeur vide = absente). Aucune : Cookidoo **désactivé**, le service démarre
+  normalement, `GET /connections` rend `disabled` et les routes Cookidoo rendent `503 CONNECTIONS_DISABLED`.
+  Une seule des deux, ou sans `CONNECTIONS_ENCRYPTION_KEY` : le service refuse de démarrer.
+- Il faut le conteneur `cookidoo-connector` (voir `deploy/`). Arrêté, home-auth démarre et connecte les utilisateurs
+  normalement ; seules les routes Cookidoo répondent `502`.
+- Délier supprime le mot de passe et la session gardés, mais ne ferme pas la session chez Cookidoo : changer le mot de
+  passe Cookidoo le fait. L'interface et `/confidentialite` le disent.
+- **Reconnexion automatique** : si Cookidoo refuse la session, home-auth se reconnecte **une fois** avec le mot de
+  passe gardé, puis refait l'appel une fois. Si Cookidoo refuse le mot de passe à ce moment, la connexion passe à
+  `expired` (`409`), le mot de passe est effacé et **plus aucune tentative n'est faite** tant qu'un adulte ne relie pas de
+  nouveau (l'interface demande de le ressaisir), pour ne pas faire bloquer le compte. Cookidoo injoignable : `502`, sans
+  nouvelle reconnexion avant 10 minutes. Compteurs et délais sont en mémoire.
+- `COOKIDOO_CONNECTOR_SECRET` différent entre les deux conteneurs : tout répond `502`, comme si Cookidoo était en panne ;
+  la connexion et le mot de passe gardé ne sont pas touchés.
+- Relier : 5 essais refusés par heure et par famille (`429 RATE_LIMITED`) ; un `502` ne compte pas.
+
+### Règles du service appelant
+
+Autorisation `cookidoo.read` (case « Lire les recettes Cookidoo des familles rattachées » dans la boîte de dialogue
+d'un client), client rattaché à la famille. Limite : 60 appels par minute et par client. Réponses `Cache-Control: no-store`.
+Erreurs comme celles de Google (`403`, `404`, `409 CONNECTION_EXPIRED`, `502 PROVIDER_UNAVAILABLE`,
+`503 CONNECTIONS_DISABLED`) ; une recette absente chez Cookidoo ne se distingue pas d'une panne (`502`). Vider ce qui a
+été lu si le `connection_id` change, ou sur `404` ou `409`.
+
 ## Base de données
 
 Le schéma est géré par des migrations TypeORM, jouées au démarrage (`migrationsRun`) ; `synchronize` est désactivé.
@@ -393,10 +435,34 @@ Service à service :
 Relier de nouveau remplace la connexion et change son `connection_id`. Règles du service appelant :
 voir [Connexion Google](#connexion-google-agendas-des-familles).
 
+### Connexion Cookidoo
+
+- `GET /connections` rend aussi `{ "provider": "cookidoo", "status": … }` (tout membre, jamais l'adresse e-mail)
+- `PUT /connections/cookidoo` (responsable ou adulte) — `{ "email", "password" }` → `204`. `422 INVALID_CREDENTIALS` (rien n'est changé), `502 PROVIDER_UNAVAILABLE`, `429 RATE_LIMITED`, `503 CONNECTIONS_DISABLED`, `403` pour un enfant, `400` si le corps est mal formé. Le mot de passe n'est ni journalisé, ni renvoyé
+- `DELETE /connections/cookidoo` (responsable ou adulte) — supprime session et mot de passe, `204`, idempotent
+
+Service à service (autorisation `cookidoo.read`), corps `{ "client_id", "client_secret", "family_id" }` plus :
+
+| Route                                       | En plus                                   | Réponse `200`                                                   |
+| ------------------------------------------- | ----------------------------------------- | --------------------------------------------------------------- |
+| `POST /connections/cookidoo/recipes/search` | `query` (2 à 80 c.)                       | `{ connection_id, recipes: RecipeRef[] }` (20 au plus)          |
+| `POST /connections/cookidoo/recipes/saved`  |                                           | `{ connection_id, shopping: RecipeRef[], custom: RecipeRef[] }` |
+| `POST /connections/cookidoo/recipes/get`    | `kind` (`"cookidoo"` ou `"custom"`), `id` | `{ connection_id, recipe: Recipe }`                             |
+
+```
+RecipeRef = { kind: "cookidoo" | "custom", id: string, name: string, url: string }
+Recipe    = RecipeRef & { servings: number | null, ingredients: [{ name: string, quantity: string | null }] }
+```
+
+Une recette personnelle a des ingrédients en une ligne : `name` porte tout le texte, `quantity` vaut `null` (c'est le
+service appelant qui découpe). Limite : 60 appels par minute et par client. Voir
+[Connexion Cookidoo](#connexion-cookidoo-recettes-des-familles).
+
 Administration : `GET /admin/clients/:id/connections` (`string[]` des autorisations),
 `PUT` / `DELETE /admin/clients/:id/connections/:capability` (`204`, idempotents ; `capability` vaut
-`google-calendar.events` pour l'instant). Dans la boîte de dialogue d'un client, la case se lit « Lire les agendas
-Google des familles rattachées et de leurs membres, et en gérer les événements ».
+`google-calendar.events` ou `cookidoo.read`). Dans la boîte de dialogue d'un client, les cases se lisent « Lire les agendas
+Google des familles rattachées et de leurs membres, et en gérer les événements » et « Lire les recettes Cookidoo des
+familles rattachées ».
 
 La dissolution d'une famille supprime ses connexions Google (celle de la famille et les personnelles de ses
 membres) puis, au mieux, les révoque chez Google, selon la règle ci-dessus (seulement s'il n'en reste aucune autre).

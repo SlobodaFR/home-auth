@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   connectionStatusLabel,
+  cookidooErrorMessage,
+  cookidooStatusLabel,
+  providerStatus,
   familyErrorMessage,
   googleNoticeFromParam,
   googleNoticeScope,
@@ -8,7 +11,7 @@ import {
   freeAccounts,
   sortMembers,
 } from './family';
-import { ApiError } from '../infrastructure/api-client';
+import { ApiError, ConnectionStatus } from '../infrastructure/api-client';
 
 describe('family wording', () => {
   it('names the roles in French', () => {
@@ -138,5 +141,67 @@ describe('freeAccounts', () => {
 
   it('keeps everyone when there is no family', () => {
     expect(freeAccounts(users, [])).toEqual(users);
+  });
+});
+
+describe('cookidoo wording', () => {
+  const refused = (status: number, code?: string) =>
+    new ApiError('x', status, code);
+
+  it('says nothing changed when the password is wrong', () => {
+    const message = cookidooErrorMessage(refused(422, 'INVALID_CREDENTIALS'));
+    expect(message).toContain("Rien n'a été changé");
+  });
+
+  it('asks to retry later when Cookidoo is unavailable', () => {
+    expect(
+      cookidooErrorMessage(refused(502, 'PROVIDER_UNAVAILABLE')),
+    ).toContain('Réessaie plus tard');
+  });
+
+  it('asks to wait an hour after too many tries', () => {
+    expect(cookidooErrorMessage(refused(429, 'RATE_LIMITED'))).toContain(
+      'dans une heure',
+    );
+  });
+
+  it('says the connection is off when disabled', () => {
+    expect(
+      cookidooErrorMessage(refused(503, 'CONNECTIONS_DISABLED')),
+    ).toContain('Cookidoo');
+  });
+
+  it('refuses a child, and falls back for the rest', () => {
+    expect(cookidooErrorMessage(refused(403))).toContain('adulte');
+    expect(cookidooErrorMessage(refused(400))).toContain('adresse');
+    expect(cookidooErrorMessage(new Error('boom'))).toContain('Réessaie');
+  });
+
+  it('never echoes the server message', () => {
+    expect(
+      cookidooErrorMessage(new ApiError('leaky-secret', 500)),
+    ).not.toContain('leaky-secret');
+  });
+
+  it('labels the statuses, asking to type the password again when expired', () => {
+    expect(cookidooStatusLabel('connected')).toBe('Relié');
+    expect(cookidooStatusLabel('disconnected')).toBe('Pas encore relié');
+    expect(cookidooStatusLabel('expired')).toContain('ressaisir');
+    expect(cookidooStatusLabel('disabled')).toBe(
+      'Pas disponible pour le moment',
+    );
+  });
+
+  it('picks a provider status and ignores unknown providers', () => {
+    const list: { provider: string; status: ConnectionStatus }[] = [
+      { provider: 'google', status: 'connected' },
+      { provider: 'cookidoo', status: 'expired' },
+      { provider: 'other', status: 'connected' },
+    ];
+    expect(providerStatus(list, 'cookidoo')).toBe('expired');
+    expect(providerStatus(list, 'google')).toBe('connected');
+    expect(
+      providerStatus([{ provider: 'google', status: 'connected' }], 'cookidoo'),
+    ).toBe('disabled');
   });
 });

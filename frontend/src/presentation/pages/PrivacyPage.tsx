@@ -36,11 +36,11 @@ export function PrivacyPage() {
           <p className="font-body-md text-body-md text-charcoal leading-relaxed">
             Sloboda est un ensemble d'applications privées, réservées à une
             famille et à ses invités. Ce service gère les comptes et la
-            connexion à Google Agenda. Il n'y a ni publicité, ni vente de
-            données.
+            connexion à Google Agenda et à Cookidoo. Il n'y a ni publicité, ni
+            vente de données.
           </p>
           <p className="font-caption text-caption text-mute">
-            Mise à jour&nbsp;: 29 décembre 2026
+            Mise à jour&nbsp;: 30 décembre 2026
           </p>
         </header>
 
@@ -144,6 +144,50 @@ export function PrivacyPage() {
                 dans ton compte Google
               </a>
               , à tout moment.
+            </li>
+          </List>
+        </Section>
+
+        <Section title="Cookidoo">
+          <p>
+            Un adulte de la famille peut relier le compte Cookidoo de la famille
+            (comptes français seulement) en saisissant son adresse e-mail et son
+            mot de passe Cookidoo. Cookidoo ne propose pas d'accès limité&nbsp;:
+            ce mot de passe donne accès à tout le compte.
+          </p>
+          <List>
+            <li>
+              Le mot de passe, l'adresse e-mail et la session ouverte chez
+              Cookidoo sont gardés chiffrés, pour que ce service se reconnecte
+              tout seul quand la session expire. Si Cookidoo refuse le mot de
+              passe gardé, il est effacé et plus aucune tentative n'est faite
+              tant qu'un adulte ne relie pas Cookidoo de nouveau.
+            </li>
+            <li>
+              Les applications autorisées par l'administrateur et rattachées à
+              la famille peuvent seulement chercher et lire des recettes (nom,
+              portions, ingrédients). Elles ne reçoivent jamais la session ni le
+              mot de passe, et ne peuvent jamais écrire dans le compte Cookidoo.
+            </li>
+            <li>
+              Les recettes ne sont pas enregistrées par ce service&nbsp;: elles
+              sont lues à la demande.
+            </li>
+            <li>
+              Conséquence assumée&nbsp;: la base de données et la clé de
+              chiffrement réunies donnent le mot de passe Cookidoo, et une
+              application qui détient le secret de son client peut lire les
+              recettes de la famille, jamais écrire.
+            </li>
+            <li>
+              Un adulte clique sur «&nbsp;Délier&nbsp;» dans la page{' '}
+              <Link to="/famille" className={LINK}>
+                Ma famille
+              </Link>
+              &nbsp;: le mot de passe et la session gardés sont supprimés, de
+              même quand la famille est supprimée. Cela ne ferme pas ta session
+              chez Cookidoo&nbsp;: pour la fermer, change ton mot de passe
+              Cookidoo.
             </li>
           </List>
         </Section>

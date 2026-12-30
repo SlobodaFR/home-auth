@@ -1,12 +1,16 @@
-export type ConnectionProvider = 'google';
+export type ConnectionProvider = 'google' | 'cookidoo';
 export type ConnectionStatus = 'connected' | 'expired';
 
 /**
  * What a client may be allowed to do through a family's connections. The access token carries every
  * consented scope, so `google-calendar.events` means reading AND writing events: a read-only
- * capability would be a promise nothing enforces.
+ * capability would be a promise nothing enforces. `cookidoo.read` is read-only for real: home-auth
+ * only ever calls the connector's reading methods and returns recipes, never the session.
  */
-export const CAPABILITIES = ['google-calendar.events'] as const;
+export const CAPABILITIES = [
+  'google-calendar.events',
+  'cookidoo.read',
+] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
 export function isCapability(value: unknown): value is Capability {

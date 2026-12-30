@@ -49,6 +49,7 @@ export class ConnectionDisposal {
       const others =
         (await this.connections.countExcept(
           going.filter((c) => c instanceof Connection).map((c) => c.id),
+          'google',
         )) +
         (await this.memberConnections.countExcept(
           going.filter((c) => c instanceof MemberConnection).map((c) => c.id),
@@ -76,7 +77,7 @@ export class ConnectionDisposal {
     const own = (
       await Promise.all(members.map((m) => this.ownedBy(m.userId)))
     ).flat();
-    const family = await this.connections.findAllByFamily(familyId);
+    const family = await this.connections.findAllByFamily(familyId, 'google');
     await this.release([...family, ...own]);
   }
 

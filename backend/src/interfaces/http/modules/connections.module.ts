@@ -7,6 +7,11 @@ import {
   UnlinkGoogleUseCase,
   UnlinkMyGoogleUseCase,
 } from '../../../application/connection/google-connection.use-cases';
+import {
+  LinkCookidooUseCase,
+  UnlinkCookidooUseCase,
+} from '../../../application/connection/cookidoo-connection.use-cases';
+import { CookidooRecipesUseCase } from '../../../application/connection/cookidoo-recipes.use-case';
 import { GoogleTokenUseCase } from '../../../application/connection/google-token.use-case';
 import { ConnectionsController } from '../controllers/connections.controller';
 
@@ -20,6 +25,9 @@ import { ConnectionsController } from '../controllers/connections.controller';
     UnlinkGoogleUseCase,
     UnlinkMyGoogleUseCase,
     GoogleTokenUseCase,
+    LinkCookidooUseCase,
+    UnlinkCookidooUseCase,
+    CookidooRecipesUseCase,
   ],
 })
 export class ConnectionsModule {}

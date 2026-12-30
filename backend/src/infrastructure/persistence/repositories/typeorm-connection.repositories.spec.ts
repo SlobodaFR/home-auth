@@ -81,6 +81,71 @@ const connection = (id: string) =>
     createdAt: new Date(),
   });
 
+describe('TypeOrmConnectionRepository, Cookidoo rows', () => {
+  const cookidoo = (id: string) =>
+    Connection.create({
+      id,
+      familyId: 'f1',
+      provider: 'cookidoo',
+      status: 'connected',
+      encryptedSecret: `v1.${id}`,
+      createdAt: new Date(),
+    });
+
+  it('keeps one connection per family and provider, side by side', async () => {
+    const { connections, moduleRef } = await setup();
+    await connections.replace(connection('g1'));
+    await connections.replace(cookidoo('k1'));
+    await connections.replace(cookidoo('k2'));
+
+    expect((await connections.findByFamily('f1', 'google'))?.id).toBe('g1');
+    expect((await connections.findByFamily('f1', 'cookidoo'))?.id).toBe('k2');
+    expect(await connections.findAllByFamily('f1', 'cookidoo')).toHaveLength(1);
+    await moduleRef.close();
+  });
+
+  it('countExcept only counts the provider asked for', async () => {
+    const { connections, moduleRef } = await setup();
+    await connections.replace(connection('g1'));
+    await connections.replace(cookidoo('k1'));
+
+    expect(await connections.countExcept([], 'google')).toBe(1);
+    expect(await connections.countExcept(['g1'], 'google')).toBe(0);
+    expect(await connections.countExcept(['g1'], 'cookidoo')).toBe(1);
+    await moduleRef.close();
+  });
+
+  it('updateSecret and markExpired(secret) only touch a connected row with that id', async () => {
+    const { connections, moduleRef } = await setup();
+    await connections.replace(cookidoo('k1'));
+
+    expect(await connections.updateSecret('k1', 'v1.renewed')).toBe(true);
+    expect((await connections.findById('k1'))?.encryptedSecret).toBe(
+      'v1.renewed',
+    );
+    expect(await connections.updateSecret('ghost', 'v1.x')).toBe(false);
+    expect(await connections.markExpired('k1', 'v1.erased')).toBe(true);
+    expect(await connections.markExpired('k1', 'v1.again')).toBe(false);
+    expect(await connections.updateSecret('k1', 'v1.late')).toBe(false);
+    const row = await connections.findById('k1');
+    expect([row?.status, row?.encryptedSecret]).toEqual([
+      'expired',
+      'v1.erased',
+    ]);
+    await moduleRef.close();
+  });
+
+  it('markExpired without a secret keeps the secret (Google)', async () => {
+    const { connections, moduleRef } = await setup();
+    await connections.replace(connection('g1'));
+
+    await connections.markExpired('g1');
+
+    expect((await connections.findById('g1'))?.encryptedSecret).toBe('v1.g1');
+    await moduleRef.close();
+  });
+});
+
 describe('TypeOrmConnectionRepository', () => {
   it('replace creates, then swaps in a new id leaving one row', async () => {
     const { connections, moduleRef } = await setup();
@@ -90,7 +155,7 @@ describe('TypeOrmConnectionRepository', () => {
 
     expect(await connections.findById('c1')).toBeNull();
     expect((await connections.findByFamily('f1', 'google'))?.id).toBe('c2');
-    expect(await connections.findAllByFamily('f1')).toHaveLength(1);
+    expect(await connections.findAllByFamily('f1', 'google')).toHaveLength(1);
     await moduleRef.close();
   });
 
@@ -210,8 +275,8 @@ describe('TypeOrmMemberConnectionRepository', () => {
     expect((await own.findById('m1'))?.status).toBe('expired');
     expect(await own.countExcept([])).toBe(1);
     expect(await own.countExcept(['m1'])).toBe(0);
-    expect(await connections.countExcept([])).toBe(1);
-    expect(await connections.countExcept(['c1'])).toBe(0);
+    expect(await connections.countExcept([], 'google')).toBe(1);
+    expect(await connections.countExcept(['c1'], 'google')).toBe(0);
     await moduleRef.close();
   });
 
