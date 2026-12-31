@@ -815,4 +815,5 @@ const FAMILY_ROLE_LABELS: Record<ClientFamilyAccess['role'], string> = {
   owner: 'responsable',
   adult: 'adulte',
   child: 'enfant',
+  screen: 'écran',
 };

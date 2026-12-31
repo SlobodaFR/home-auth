@@ -12,6 +12,7 @@ import { requireMembership } from './family-guard';
 import {
   cutOffFamilyAccess,
   ownerImmutable,
+  screenRoleFixed,
   removeFamilyMember,
 } from './member-removal';
 import { FamilyView, FamilyViewBuilder } from './family-view';
@@ -60,9 +61,20 @@ export class ChangeMemberRoleUseCase {
     if (target.role === 'owner') {
       throw ownerImmutable();
     }
+    if (target.role === 'screen') {
+      throw screenRoleFixed();
+    }
     if (
       !(await this.families.setRole(membership.familyId, targetUserId, role))
     ) {
+      // Changed between the read and the UPDATE: say why.
+      const now = await this.families.findMembership(targetUserId);
+      if (now?.familyId === membership.familyId && now.role === 'owner') {
+        throw ownerImmutable();
+      }
+      if (now?.familyId === membership.familyId && now.role === 'screen') {
+        throw screenRoleFixed();
+      }
       throw new NotFoundException('No such member');
     }
     return this.viewBuilder.build(membership.familyId, membership.role);
@@ -103,6 +115,7 @@ export class LeaveFamilyUseCase {
     if (membership.role === 'owner') {
       throw ownerImmutable();
     }
+    // A screen cannot leave by itself either: only the owner or the administrator removes it.
     if (membership.role !== 'adult') {
       throw new ForbiddenException({
         statusCode: 403,

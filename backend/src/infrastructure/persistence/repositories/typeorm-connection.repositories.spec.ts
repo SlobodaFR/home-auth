@@ -280,6 +280,28 @@ describe('TypeOrmMemberConnectionRepository', () => {
     await moduleRef.close();
   });
 
+  it('replace reads the role inside its transaction: a screen (or a gone member) writes nothing, an adult does', async () => {
+    const { own, families, moduleRef } = await setup();
+    await moduleRef.get(TypeOrmUserRepository).save(
+      User.create({
+        id: 'tablet',
+        email: 't@example.com',
+        name: 'T',
+        avatarKey: null,
+        isAdmin: false,
+        createdAt: new Date(),
+      }),
+    );
+    await families.addMember('f1', 'tablet', 'screen');
+
+    expect(await own.replace(mine('m1', 'tablet'))).toBe(false);
+    expect(await own.replace(mine('m2', 'owner'))).toBe(true);
+
+    expect(await own.findById('m1')).toBeNull();
+    expect(await own.findById('m2')).not.toBeNull();
+    await moduleRef.close();
+  });
+
   it('the cascade: removing the membership or the family deletes it', async () => {
     const { own, families, moduleRef } = await setup();
     await own.replace(mine('m1'));

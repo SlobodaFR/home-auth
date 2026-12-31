@@ -281,6 +281,71 @@ describe('families HTTP', () => {
       );
     });
 
+    it('adds a screen (and only then), which the owner sees and removes but cannot change', async () => {
+      const put = (path: string, role: string) =>
+        as('admin').send('put', path).send({ role });
+      await expectStatus(
+        put('/admin/families/f1/members/outsider', 'screen'),
+        204,
+      );
+      await expectStatus(
+        put('/admin/families/f1/members/outsider', 'screen'),
+        204,
+      );
+      const toAdult = await expectStatus(
+        put('/admin/families/f1/members/outsider', 'adult'),
+        409,
+      );
+      const toScreen = await expectStatus(
+        put('/admin/families/f1/members/child', 'screen'),
+        409,
+      );
+      const ownerChange = await expectStatus(
+        as('owner')
+          .send('patch', '/families/mine/members/outsider')
+          .send({ role: 'child' }),
+        409,
+      );
+      await expectStatus(
+        as('owner')
+          .send('patch', '/families/mine/members/child')
+          .send({ role: 'screen' }),
+        400,
+      );
+      const view = await expectStatus(as('owner').get('/families/mine'), 200);
+      const asScreen = await expectStatus(
+        as('outsider').get('/families/mine'),
+        200,
+      );
+      await expectStatus(
+        as('outsider').send('post', '/families/mine/leave'),
+        403,
+      );
+
+      expect([
+        toAdult.body.code,
+        toScreen.body.code,
+        ownerChange.body.code,
+      ]).toEqual([
+        'SCREEN_ROLE_FIXED',
+        'SCREEN_ROLE_FIXED',
+        'SCREEN_ROLE_FIXED',
+      ]);
+      const members = view.body.family.members as {
+        userId: string;
+        role: string;
+      }[];
+      expect(members.at(-1)).toMatchObject({
+        userId: 'outsider',
+        role: 'screen',
+      });
+      expect(asScreen.body.family.myRole).toBe('screen');
+      await expectStatus(
+        as('owner').send('delete', '/families/mine/members/outsider'),
+        204,
+      );
+    });
+
     it('answers 409 ALREADY_IN_FAMILY for a user of another family', async () => {
       await expectStatus(
         as('admin')

@@ -94,6 +94,18 @@ describe('TypeOrmFamilyRepository', () => {
     await moduleRef.close();
   });
 
+  it('a screen is stored, listed last-role intact, and setRole never touches it (the condition is in the UPDATE)', async () => {
+    const { families, moduleRef } = await setup();
+    expect(await families.addMember('f1', 'newbie', 'screen')).toBe('added');
+
+    expect(await families.setRole('f1', 'newbie', 'adult')).toBe(false);
+    expect(await families.setRole('f1', 'owner', 'adult')).toBe(false);
+
+    expect((await families.findMembership('newbie'))?.role).toBe('screen');
+    expect(await families.removeMember('f1', 'newbie')).toBe(true);
+    await moduleRef.close();
+  });
+
   it('adds a member once: taken for a second add, in this or another family; missing for an unknown family or user', async () => {
     const { families, moduleRef } = await setup();
     await families.createWithOwner(

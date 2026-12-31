@@ -144,7 +144,13 @@ export class StartGoogleLinkUseCase {
     // The family's account is for owner and adult; anyone in the family may link their own.
     const membership =
       target === 'mine'
-        ? await requireMembership(this.families, userId)
+        ? await requireMembership(
+            this.families,
+            userId,
+            'owner',
+            'adult',
+            'child',
+          )
         : await requireMembership(this.families, userId, 'owner', 'adult');
     if (!this.google.enabled) {
       throw connectionsDisabled();
@@ -297,9 +303,10 @@ export class CompleteGoogleLinkUseCase {
     return (
       membership !== null &&
       membership.familyId === payload.familyId &&
-      (payload.target === 'mine' ||
-        membership.role === 'owner' ||
-        membership.role === 'adult')
+      // A screen is a shared device: it never holds a personal account.
+      (payload.target === 'mine'
+        ? membership.role !== 'screen'
+        : membership.role === 'owner' || membership.role === 'adult')
     );
   }
 

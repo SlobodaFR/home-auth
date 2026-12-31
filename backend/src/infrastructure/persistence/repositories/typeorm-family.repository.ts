@@ -3,7 +3,11 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Family } from '../../../domain/family/family';
 import { FamilyMember } from '../../../domain/family/family-member';
-import { AssignableRole, FamilyRole } from '../../../domain/family/family-role';
+import {
+  AdminAddableRole,
+  AssignableRole,
+  FamilyRole,
+} from '../../../domain/family/family-role';
 import {
   ClientAttachment,
   FamilyRepository,
@@ -92,7 +96,7 @@ export class TypeOrmFamilyRepository extends FamilyRepository {
   async addMember(
     familyId: string,
     userId: string,
-    role: AssignableRole,
+    role: AdminAddableRole,
   ): Promise<'added' | 'taken' | 'missing'> {
     try {
       await this.members.insert({ userId, familyId, role });
@@ -119,11 +123,10 @@ export class TypeOrmFamilyRepository extends FamilyRepository {
       .createQueryBuilder()
       .update(FamilyMemberOrmEntity)
       .set({ role })
-      .where('family_id = :familyId AND user_id = :userId AND role != :owner', {
-        familyId,
-        userId,
-        owner: 'owner',
-      })
+      .where(
+        "family_id = :familyId AND user_id = :userId AND role NOT IN ('owner', 'screen')",
+        { familyId, userId },
+      )
       .execute();
     return result.affected === 1;
   }

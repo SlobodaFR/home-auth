@@ -167,7 +167,7 @@ export class InMemoryMemberConnectionRepository extends MemberConnectionReposito
   }
   async replace(connection: MemberConnection) {
     const membership = await this.families.findMembership(connection.userId);
-    if (!membership) {
+    if (!membership || membership.role === 'screen') {
       return false;
     }
     for (const [id, c] of this.rows) {

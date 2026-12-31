@@ -12,7 +12,12 @@ export interface FamilyView {
   apps: { name: string; url: string }[];
 }
 
-const ROLE_ORDER: Record<FamilyRole, number> = { owner: 0, adult: 1, child: 2 };
+const ROLE_ORDER: Record<FamilyRole, number> = {
+  owner: 0,
+  adult: 1,
+  child: 2,
+  screen: 3,
+};
 
 /** What a family member may see of their family. Never a member's e-mail. */
 @Injectable()

@@ -67,6 +67,33 @@ describe('ChangeMemberRoleUseCase', () => {
     );
   });
 
+  it('never changes a screen (409 SCREEN_ROLE_FIXED), even when it became one between the read and the UPDATE', async () => {
+    const { changeRole, h } = await setup();
+    await h.addScreen();
+    const refused = await changeRole
+      .execute('owner', 'tablet', 'adult')
+      .catch((e: unknown) => e);
+    vi.spyOn(h.families, 'setRole').mockResolvedValue(false);
+    const read = vi.spyOn(h.families, 'findMembership');
+    read.mockResolvedValueOnce(await h.families.findMembership('owner'));
+    read.mockResolvedValueOnce(await h.families.findMembership('child'));
+    read.mockResolvedValueOnce({
+      familyId: 'f1',
+      userId: 'child',
+      role: 'screen',
+    } as never);
+    const raced = await changeRole
+      .execute('owner', 'child', 'adult')
+      .catch((e: unknown) => e);
+
+    expect((refused as ConflictException).getResponse()).toMatchObject({
+      code: 'SCREEN_ROLE_FIXED',
+    });
+    expect((raced as ConflictException).getResponse()).toMatchObject({
+      code: 'SCREEN_ROLE_FIXED',
+    });
+  });
+
   it('is reserved to the owner', async () => {
     const { changeRole } = await setup();
     await expect(changeRole.execute('adult', 'child', 'adult')).rejects.toThrow(
@@ -194,6 +221,14 @@ describe('LeaveFamilyUseCase', () => {
     const { h, leave } = await setup();
     await expect(leave.execute('child')).rejects.toThrow(ForbiddenException);
     expect(await h.families.findMembership('child')).not.toBeNull();
+  });
+
+  it('refuses a screen (403): only the owner or the administrator removes it', async () => {
+    const { h, leave } = await setup();
+    await h.addScreen();
+
+    await expect(leave.execute('tablet')).rejects.toThrow(ForbiddenException);
+    expect(await h.families.findMembership('tablet')).not.toBeNull();
   });
 
   it('answers 404 outside a family', async () => {

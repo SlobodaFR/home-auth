@@ -71,6 +71,11 @@ export async function familyHarness() {
     );
   addMember('adult', 'adult');
   addMember('child', 'child');
+  /** A shared device (a tablet on the wall) in the family f1. */
+  const addScreen = async (userId = 'tablet') => {
+    await addUser(userId, 'Tablette');
+    addMember(userId, 'screen');
+  };
   for (const [id, webhook] of [
     ['app', 'https://app.example.com/hook'],
     ['other', null],
@@ -114,6 +119,7 @@ export async function familyHarness() {
     revocation,
     viewBuilder,
     addUser,
+    addScreen,
     issueRefresh,
   };
 }

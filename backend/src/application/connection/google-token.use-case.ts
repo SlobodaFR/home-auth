@@ -103,8 +103,9 @@ export class GoogleTokenUseCase {
     const membership = attached
       ? await this.families.findMembership(userId)
       : null;
+    // A screen has no personal account: even a row that subsisted is not served.
     const own =
-      membership?.familyId === familyId
+      membership?.familyId === familyId && membership.role !== 'screen'
         ? await this.memberConnections.findByUser(userId, 'google')
         : null;
     if (!own) {

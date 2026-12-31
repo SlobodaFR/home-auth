@@ -1,9 +1,14 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { FAMILY_ROLES, FamilyRole } from '../../../domain/family/family-role';
 
 export class ClientMemberFamilyMemberDto {
   @ApiProperty() userId!: string;
-  @ApiProperty({ enum: ['owner', 'adult', 'child'] })
-  role!: 'owner' | 'adult' | 'child';
+  @ApiProperty({
+    enum: FAMILY_ROLES,
+    description:
+      'A value a service does not know gets the fewest rights (screen is a shared device)',
+  })
+  role!: FamilyRole;
 }
 
 export class ClientMemberFamilyDto {

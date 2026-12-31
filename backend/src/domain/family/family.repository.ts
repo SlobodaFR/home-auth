@@ -1,6 +1,6 @@
 import { Family } from './family';
 import { FamilyMember } from './family-member';
-import { AssignableRole } from './family-role';
+import { AdminAddableRole, AssignableRole } from './family-role';
 
 export interface ClientAttachment {
   familyId: string;
@@ -27,16 +27,19 @@ export abstract class FamilyRepository {
   abstract findMembers(familyId: string): Promise<FamilyMember[]>;
   abstract findAllMembers(): Promise<FamilyMember[]>;
   /**
-   * Adds a user as adult or child. 'taken': the user already belongs to a family (this one or
+   * Adds a user as adult, child or screen. 'taken': the user already belongs to a family (this one or
    * another; the caller reads findMembership to tell). 'missing': the family or the user does
    * not exist (any more). Nothing is written in both cases.
    */
   abstract addMember(
     familyId: string,
     userId: string,
-    role: AssignableRole,
+    role: AdminAddableRole,
   ): Promise<'added' | 'taken' | 'missing'>;
-  /** Changes the role of a member who is not the owner; false otherwise. */
+  /**
+   * Changes the role of a member who is neither the owner nor a screen (the condition is in the
+   * UPDATE itself, not only in the read before it); false otherwise.
+   */
   abstract setRole(
     familyId: string,
     userId: string,

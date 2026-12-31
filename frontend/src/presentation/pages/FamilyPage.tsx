@@ -1,6 +1,10 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { familyErrorMessage, roleLabel } from '../../domain/family';
+import {
+  SCREEN_ROLE_EXPLANATION,
+  familyErrorMessage,
+  roleLabel,
+} from '../../domain/family';
 import {
   AssignableRole,
   FamilyMemberView,
@@ -201,6 +205,11 @@ function FamilyDetails({
               />
             ))}
           </ul>
+          {family.members.some((member) => member.role === 'screen') && (
+            <p className="font-caption text-caption text-mute mt-sm">
+              {SCREEN_ROLE_EXPLANATION}
+            </p>
+          )}
         </div>
       </section>
 
@@ -246,7 +255,9 @@ function FamilyDetails({
 
       <ConnectionsSection role={family.myRole} />
       <CookidooSection role={family.myRole} />
-      <ConnectionsSection role={family.myRole} scope="mine" />
+      {family.myRole !== 'screen' && (
+        <ConnectionsSection role={family.myRole} scope="mine" />
+      )}
 
       {family.myRole === 'adult' && (
         <div>
@@ -354,13 +365,27 @@ function MemberRow({
           {member.name}
           {isMe && <span className="text-mute font-normal"> (toi)</span>}
         </span>
-        {!canManage && (
+        {(!canManage || member.role === 'screen') && (
           <span className="shrink-0 inline-flex items-center px-sm py-xs rounded-full bg-surface-container text-on-surface-variant font-label-sm text-label-sm">
             {roleLabel(member.role)}
           </span>
         )}
       </div>
-      {canManage && (
+      {canManage && member.role === 'screen' && (
+        // A screen keeps its role: no selector, only removal.
+        <div className="flex items-center gap-sm">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onRemove}
+            className={`${LINK_BUTTON} text-error`}
+            aria-label={`Retirer ${member.name}`}
+          >
+            Retirer
+          </button>
+        </div>
+      )}
+      {canManage && member.role !== 'screen' && (
         <div className="flex items-center gap-sm">
           <label htmlFor={selectId} className="sr-only">
             Rôle de {member.name}

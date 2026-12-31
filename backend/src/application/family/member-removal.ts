@@ -13,6 +13,16 @@ export function ownerImmutable(): ConflictException {
   });
 }
 
+export function screenRoleFixed(): ConflictException {
+  return new ConflictException({
+    statusCode: 409,
+    error: 'Conflict',
+    code: 'SCREEN_ROLE_FIXED',
+    message:
+      'Retire d’abord ce compte de la famille, puis ajoute-le de nouveau.',
+  });
+}
+
 /**
  * Membership is removed FIRST, so a refresh racing the removal already finds no access; then the
  * refresh tokens, then the webhook, only for the clients the user no longer reaches.

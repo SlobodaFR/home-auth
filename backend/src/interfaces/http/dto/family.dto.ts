@@ -1,6 +1,11 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsIn, IsNotEmpty, IsString, MaxLength } from 'class-validator';
-import { ASSIGNABLE_ROLES } from '../../../domain/family/family-role';
+import {
+  ADMIN_ADDABLE_ROLES,
+  AdminAddableRole,
+  ASSIGNABLE_ROLES,
+  AssignableRole,
+} from '../../../domain/family/family-role';
 import { FAMILY_NAME_MAX_LENGTH } from '../../../domain/family/family';
 
 export class UpdateFamilyDto {
@@ -14,13 +19,17 @@ export class UpdateFamilyDto {
 export class ChangeMemberRoleDto {
   @ApiProperty({ enum: ASSIGNABLE_ROLES })
   @IsIn(ASSIGNABLE_ROLES)
-  role!: 'adult' | 'child';
+  role!: AssignableRole;
 }
 
 export class SetFamilyMemberDto {
-  @ApiProperty({ enum: ASSIGNABLE_ROLES })
-  @IsIn(ASSIGNABLE_ROLES)
-  role!: 'adult' | 'child';
+  @ApiProperty({
+    enum: ADMIN_ADDABLE_ROLES,
+    description:
+      '`screen` is only given when adding an account, and never changes',
+  })
+  @IsIn(ADMIN_ADDABLE_ROLES)
+  role!: AdminAddableRole;
 }
 
 export class CreateFamilyDto {

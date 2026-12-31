@@ -1,11 +1,19 @@
-export type FamilyRole = 'owner' | 'adult' | 'child';
+export type FamilyRole = 'owner' | 'adult' | 'child' | 'screen';
+/** What the owner may give. */
 export type AssignableRole = 'adult' | 'child';
+/** What the administrator may give when adding an account (`screen` is never changed afterwards). */
+export type AdminAddableRole = AssignableRole | 'screen';
 
 const ROLE_LABELS: Record<FamilyRole, string> = {
   owner: 'Responsable',
   adult: 'Adulte',
   child: 'Enfant',
+  screen: 'Écran',
 };
+
+/** One line for the administrator and the owner: what an « Écran » is. */
+export const SCREEN_ROLE_EXPLANATION =
+  'Écran : un appareil partagé, comme une tablette au mur. Il ne voit que ce que toute la famille peut voir.';
 
 export function roleLabel(role: FamilyRole): string {
   return ROLE_LABELS[role];
@@ -22,9 +30,14 @@ export function freeAccounts<T extends { id: string }>(
   return users.filter((user) => !taken.has(user.id));
 }
 
-const ROLE_ORDER: Record<FamilyRole, number> = { owner: 0, adult: 1, child: 2 };
+const ROLE_ORDER: Record<FamilyRole, number> = {
+  owner: 0,
+  adult: 1,
+  child: 2,
+  screen: 3,
+};
 
-/** The owner first, then adults, then children; by name within a role. */
+/** The owner first, then adults, children and screens; by name within a role. */
 export function sortMembers<T extends { userId: string; role: FamilyRole }>(
   members: T[],
   nameOf: (userId: string) => string,
@@ -51,6 +64,15 @@ export function familyErrorMessage(error: unknown): string {
   }
   if (code === 'OWNER_IMMUTABLE') {
     return 'Le responsable de la famille ne peut être ni modifié ni retiré.';
+  }
+  if (code === 'SCREEN_ROLE_FIXED') {
+    return "Le rôle d'un écran ne change pas. Retire d'abord ce compte de la famille, puis ajoute-le de nouveau.";
+  }
+  if (code === 'ADMIN_CANNOT_BE_SCREEN') {
+    return 'Un administrateur ne peut pas être un écran.';
+  }
+  if (code === 'SCREEN_CANNOT_BE_ADMIN') {
+    return 'Un écran de famille ne peut pas être administrateur.';
   }
   if (code === 'MEMBERSHIP_CHANGED') {
     return 'La famille a changé entre-temps. Réessaie.';

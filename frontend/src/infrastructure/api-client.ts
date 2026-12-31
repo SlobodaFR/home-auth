@@ -44,8 +44,11 @@ export interface UpdateClientPayload {
   logoutWebhookUrl?: string | null;
 }
 
-export type FamilyRole = 'owner' | 'adult' | 'child';
+export type FamilyRole = 'owner' | 'adult' | 'child' | 'screen';
+/** What the owner may give. */
 export type AssignableRole = 'adult' | 'child';
+/** What the administrator may give when adding an account: `screen` is a shared device, never changed afterwards. */
+export type AdminAddableRole = AssignableRole | 'screen';
 
 export interface FamilyMemberView {
   userId: string;
@@ -291,7 +294,7 @@ export const apiClient = {
   async setFamilyMember(
     familyId: string,
     userId: string,
-    role: AssignableRole,
+    role: AdminAddableRole,
   ): Promise<void> {
     await sendJson(
       `/admin/families/${encodeURIComponent(familyId)}/members/${encodeURIComponent(userId)}`,
