@@ -2,6 +2,7 @@ import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Family } from '../../domain/family/family';
+import { FamilyMember } from '../../domain/family/family-member';
 import { AesGcmLinkCookieSealer } from '../../infrastructure/connections/aes-gcm-secret-box';
 import {
   AdminRemoveFamilyMemberUseCase,
@@ -618,5 +619,65 @@ describe('POST /connections/google/token for a member', () => {
     const expired = (await failure(callMine(h))).body;
 
     expect(ok + expired).not.toContain('REFRESH-SECRET');
+  });
+});
+
+describe('a screen (a shared device) has no personal account', () => {
+  it('cannot start a personal link (403), but the family and own statuses stay readable', async () => {
+    const h = await connectionHarness();
+    await h.addScreen();
+
+    await expect(h.start.execute('tablet', 'mine')).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(await h.listMine.execute('tablet')).toEqual([
+      { provider: 'google', status: 'disconnected' },
+    ]);
+    expect(await h.list.execute('tablet')).toHaveLength(2);
+  });
+
+  it('a return that was started before the member became a screen fails (membership), nothing written', async () => {
+    const h = await connectionHarness();
+    const link = await linkMine(h, 'child');
+    h.families.members.splice(
+      h.families.members.findIndex((m) => m.userId === 'child'),
+      1,
+      FamilyMember.create({ familyId: 'f1', userId: 'child', role: 'screen' }),
+    );
+
+    expect(await h.complete.execute(back(link, 'child'))).toBe('failed');
+    expect(h.memberConnections.rows.size).toBe(0);
+  });
+
+  it('a row that subsisted is not served by the token route: 404 NOT_CONNECTED', async () => {
+    const h = await connectionHarness();
+    await h.seedMine('child');
+    h.families.members.splice(
+      h.families.members.findIndex((m) => m.userId === 'child'),
+      1,
+      FamilyMember.create({ familyId: 'f1', userId: 'child', role: 'screen' }),
+    );
+
+    expect((await failure(callMine(h))).status).toBe(404);
+    expect(h.google.refreshCalls).toBe(0);
+  });
+
+  it('may still delete a row that subsisted (204, idempotent), and the family account stays for owner and adult', async () => {
+    const h = await connectionHarness();
+    await h.seedMine('child');
+    h.families.members.splice(
+      h.families.members.findIndex((m) => m.userId === 'child'),
+      1,
+      FamilyMember.create({ familyId: 'f1', userId: 'child', role: 'screen' }),
+    );
+    await h.unlinkMine.execute('child');
+    await h.unlinkMine.execute('child');
+    expect(h.memberConnections.rows.size).toBe(0);
+    await expect(h.start.execute('child')).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    await expect(h.unlink.execute('child')).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
   });
 });

@@ -384,13 +384,13 @@ const challenge = crypto
 - `POST /admin/clients/:id/webhook-secret` — génère ou régénère le secret de signature du webhook (`{ "webhookSecret": "<64 hex>" }`, affiché une seule fois, jamais relu : `GET /admin/clients` ne renvoie que `hasWebhookSecret`). L'ancien secret reste valide 24 h (une seconde régénération dans cette fenêtre écarte aussitôt le plus ancien)
 - `GET/POST /admin/clients/:id/access`, `DELETE /admin/clients/:id/access/:userId` — liste blanche d'accès par client (accès explicites seulement). `DELETE` répond `409 { "code": "ACCESS_FROM_FAMILY" }`, sans rien modifier, si l'utilisateur est membre d'une famille rattachée au client : l'accès se retire alors en le sortant de la famille ou en détachant le client.
 - `GET /admin/clients/:id/family-access` — accès donnés par les familles rattachées (`[{ userId, familyId, role }]`)
-- `GET/POST /admin/families` (création avec son responsable ; chaque famille renvoie `{ id, name, ownerUserId, members: [{ userId, role }], clientIds }`), `DELETE /admin/families/:id` (dissolution, `204`), `PUT /admin/families/:id/members/:userId` (`{ role: "adult" | "child" }` : ajoute un compte sans famille ou change le rôle d'un membre, `204` ; `404` famille ou compte inconnu, `409 ALREADY_IN_FAMILY` si le compte est dans une autre famille, `409 OWNER_IMMUTABLE` pour le responsable, `409 MEMBERSHIP_CHANGED` si le membre est retiré au même moment (réessayer), `400` rôle invalide), `DELETE /admin/families/:id/members/:userId` (retire, `204` ; `404` si non membre, `409 OWNER_IMMUTABLE`), `PUT/DELETE /admin/families/:id/clients/:clientId` (rattacher / détacher un client, idempotents, `204`) — gestion des familles
+- `GET/POST /admin/families` (création avec son responsable ; chaque famille renvoie `{ id, name, ownerUserId, members: [{ userId, role }], clientIds }`), `DELETE /admin/families/:id` (dissolution, `204`), `PUT /admin/families/:id/members/:userId` (`{ role: "adult" | "child" | "screen" }` : ajoute un compte sans famille ou change le rôle d'un membre, `204` ; `screen` ne se donne qu'à l'ajout (voir « Rôle Écran ») : `409 SCREEN_ROLE_FIXED` pour passer vers ou depuis `screen` un membre existant (redonner `screen` à un écran est un `204` sans effet), `409 ADMIN_CANNOT_BE_SCREEN` pour un administrateur de home-auth ; `404` famille ou compte inconnu, `409 ALREADY_IN_FAMILY` si le compte est dans une autre famille, `409 OWNER_IMMUTABLE` pour le responsable, `409 MEMBERSHIP_CHANGED` si le membre est retiré au même moment (réessayer), `400` rôle invalide), `DELETE /admin/families/:id/members/:userId` (retire, `204` ; `404` si non membre, `409 OWNER_IMMUTABLE`), `PUT/DELETE /admin/families/:id/clients/:clientId` (rattacher / détacher un client, idempotents, `204`) — gestion des familles
 
 ### Familles (utilisateur connecté, cookie de session)
 
 Pas de self-signup : les comptes sont créés par l'administrateur et le lien magique ne crée jamais de compte. Seul l'administrateur ajoute un compte existant (sans famille) à une famille.
 
-Une famille a un responsable (`owner`), des adultes (`adult`) et des enfants (`child`). Un utilisateur
+Une famille a un responsable (`owner`), des adultes (`adult`), des enfants (`child`) et, éventuellement, des écrans (`screen`, voir ci-dessous). Un utilisateur
 appartient à **au plus une** famille. Une famille peut être rattachée à des clients OAuth2 : tous ses
 membres y ont alors accès, en plus de la liste blanche explicite (`client_access`). Un seul endroit
 décide de l'accès effectif (accès explicite **ou** membre d'une famille rattachée) : `/authorize`,
@@ -398,8 +398,19 @@ décide de l'accès effectif (accès explicite **ou** membre d'une famille ratta
 
 - `GET /families/mine` — `{ family }` : ma famille (membres sans e-mail, rôle, applications à ouvrir), `null` sans famille. Non mis en cache.
 - `PATCH /families/mine` (responsable) — renomme
-- `PATCH /families/mine/members/:userId` (responsable) — `{ role }` ; `DELETE` le retire. Le responsable ne peut être ni modifié ni retiré (`409`)
-- `POST /families/mine/leave` — un adulte quitte (`204`) ; un enfant reçoit `403` ; le responsable `409`
+- `PATCH /families/mine/members/:userId` (responsable) — `{ role: "adult" | "child" }` (`400` pour `screen`) ; `DELETE` le retire. Le responsable ne peut être ni modifié ni retiré (`409`) ; un écran ne change pas de rôle (`409 SCREEN_ROLE_FIXED`) mais se retire comme un autre membre
+- `POST /families/mine/leave` — un adulte quitte (`204`) ; un enfant ou un écran reçoit `403` ; le responsable `409`
+
+#### Rôle Écran (`screen`)
+
+Un écran est un **appareil partagé** (une tablette au mur), pas une personne : il ne voit que ce que toute la famille peut voir.
+
+- Seul l'administrateur le donne, **à l'ajout** d'un compte sans famille. Le rôle ne change ensuite plus : pour en changer, retirer le compte de la famille puis l'ajouter de nouveau. Le retrait coupe tout comme pour un autre membre (connexions personnelles, refresh tokens, webhook `access_revoked`).
+- Il lit `GET /families/mine`, `GET /connections` et `GET /connections/mine`. Il n'a pas de compte Google personnel : `POST /connections/google/mine/start` répond `403 FAMILY_ROLE_REQUIRED`, un retour de Google lancé avant échoue, et `POST /connections/google/token` avec son `user_id` répond `404 NOT_CONNECTED`. `DELETE /connections/google/mine` reste permis (`204`). Les connexions de la famille lui restent fermées.
+- Un administrateur de home-auth ne peut pas être un écran (sa session ouvrirait l'administration sur un appareil que tout le monde touche) : `409 ADMIN_CANNOT_BE_SCREEN` à l'ajout, `409 SCREEN_CANNOT_BE_ADMIN` dans `PATCH /admin/users/:id`. Deux écritures simultanées ne sont pas empêchées.
+- Le compte « Tablette » a besoin de **sa propre adresse e-mail** (connexion par lien magique). Éteinte plus de 30 jours, la tablette doit se reconnecter.
+- Aucune migration (colonne texte). **Retour à la version précédente** : elle refuse la valeur `screen` à la lecture des familles ; retirer d'abord les écrans de leurs familles.
+- Ordre de mise en production : home-auth, puis home-family.
 
 Quand un membre perd son dernier accès à un client (retrait, départ, détachement, dissolution), l'ordre
 est : l'appartenance ou le rattachement, puis ses refresh tokens pour ce client, puis le webhook
@@ -479,7 +490,7 @@ JWT RS256 signé par la clé publiée sur `/.well-known/jwks.json`, valable 15 m
 | `email`, `name` | profil au moment de l'émission                                                                |
 | `isAdmin`       | instantané au moment de l'émission                                                            |
 | `familyId`      | id de la famille de l'utilisateur, **seulement** si elle est rattachée à ce client            |
-| `familyRole`    | `owner`, `adult` ou `child`, avec `familyId`                                                  |
+| `familyRole`    | `owner`, `adult`, `child` ou `screen`, avec `familyId`                                        |
 | `iat`, `exp`    | émission, expiration (+ 15 min)                                                               |
 
 Vérification attendue côté application :
@@ -495,7 +506,9 @@ await jwtVerify(token, jwks, {
 - **`iss`** est obligatoire : home-auth (`/userinfo`, `/me`) rejette un jeton sans `iss` ou avec un
   autre `iss`.
 - **`familyId` / `familyRole`** sont absents pour un client sans famille rattachée (jeton identique à
-  avant), et comme `isAdmin` ce sont des instantanés valables au plus 15 min.
+  avant), et comme `isAdmin` ce sont des instantanés valables au plus 15 min. **Une valeur de
+  `familyRole` inconnue d'un service lui donne le moins de droits** (`screen` est ajouté à `owner`,
+  `adult`, `child` : un service qui ne le connaît pas ne doit pas le traiter comme un adulte).
 - **`isAdmin` est un instantané** valable au plus 15 min : un retrait des droits admin n'est vu
   qu'au renouvellement du jeton. Pour une action sensible, l'application revérifie via `GET /userinfo`.
 

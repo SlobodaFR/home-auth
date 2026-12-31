@@ -3,6 +3,7 @@ import {
   AdminClientSummary,
   AdminFamily,
   AdminUser,
+  AdminAddableRole,
   AssignableRole,
   apiClient,
 } from '../../infrastructure/api-client';
@@ -10,6 +11,7 @@ import { Link } from 'react-router-dom';
 import {
   familyErrorMessage,
   freeAccounts,
+  SCREEN_ROLE_EXPLANATION,
   roleLabel,
   sortMembers,
 } from '../../domain/family';
@@ -109,7 +111,7 @@ export function AdminFamiliesPage() {
   async function setMember(
     family: AdminFamily,
     userId: string,
-    role: AssignableRole,
+    role: AdminAddableRole,
   ): Promise<boolean> {
     setError(null);
     try {
@@ -333,7 +335,7 @@ function FamilyCard({
   clientName: (id: string) => string;
   userName: (id: string) => string;
   freeUsers: AdminUser[];
-  onSetMember: (userId: string, role: AssignableRole) => Promise<boolean>;
+  onSetMember: (userId: string, role: AdminAddableRole) => Promise<boolean>;
   onRemoveMember: (userId: string) => void;
   onAttach: (clientId: string) => void;
   onDetach: (clientId: string) => void;
@@ -341,7 +343,7 @@ function FamilyCard({
 }) {
   const [selected, setSelected] = useState('');
   const [newUserId, setNewUserId] = useState('');
-  const [newRole, setNewRole] = useState<AssignableRole>('adult');
+  const [newRole, setNewRole] = useState<AdminAddableRole>('adult');
   const available = clients.filter(
     (client) => !family.clientIds.includes(client.id),
   );
@@ -387,6 +389,21 @@ function FamilyCard({
                   <span className="shrink-0 self-start sm:self-auto inline-flex items-center px-sm py-xs rounded-full bg-surface-container text-on-surface-variant font-label-sm text-label-sm">
                     {roleLabel('owner')}
                   </span>
+                ) : member.role === 'screen' ? (
+                  // A screen keeps its role: no selector, only removal.
+                  <div className="flex items-center gap-sm">
+                    <span className="shrink-0 inline-flex items-center px-sm py-xs rounded-full bg-surface-container text-on-surface-variant font-label-sm text-label-sm">
+                      {roleLabel('screen')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onRemoveMember(member.userId)}
+                      aria-label={`Retirer ${userName(member.userId)} de ${family.name}`}
+                      className={`shrink-0 min-h-[44px] px-md font-label-sm text-label-sm text-error hover:underline uppercase ${FOCUS}`}
+                    >
+                      Retirer
+                    </button>
+                  </div>
                 ) : (
                   <div className="flex items-center gap-sm">
                     <label htmlFor={roleId} className="sr-only">
@@ -421,6 +438,9 @@ function FamilyCard({
           })}
         </ul>
 
+        <p className="font-caption text-caption text-mute">
+          {SCREEN_ROLE_EXPLANATION}
+        </p>
         {freeUsers.length > 0 ? (
           <form
             onSubmit={(event) => {
@@ -458,12 +478,13 @@ function FamilyCard({
               id={`add-role-${family.id}`}
               value={newRole}
               onChange={(event) =>
-                setNewRole(event.target.value as AssignableRole)
+                setNewRole(event.target.value as AdminAddableRole)
               }
               className={`sm:w-auto ${INPUT}`}
             >
               <option value="adult">{roleLabel('adult')}</option>
               <option value="child">{roleLabel('child')}</option>
+              <option value="screen">{roleLabel('screen')}</option>
             </select>
             <button
               type="submit"

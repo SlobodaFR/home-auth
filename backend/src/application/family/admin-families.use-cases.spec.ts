@@ -1,6 +1,7 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { ClientAccess } from '../../domain/client-access/client-access';
 import { Family } from '../../domain/family/family';
+import { User } from '../../domain/user/user';
 import { connectionHarness } from '../test/connection-harness';
 import {
   AddOrChangeFamilyMemberUseCase,
@@ -337,5 +338,129 @@ describe('AdminRemoveFamilyMemberUseCase', () => {
       response: { code: 'OWNER_IMMUTABLE' },
     });
     expect(await h.families.findMembership('owner')).not.toBeNull();
+  });
+});
+
+describe('the screen role (a shared device)', () => {
+  const code = (e: unknown) =>
+    (e as { response?: { code?: string } }).response?.code;
+
+  it('is given when adding a free account, and the screen gets the family access at once', async () => {
+    const { setMember, h } = await setup();
+
+    await setMember.execute('f1', 'outsider', 'screen');
+
+    expect(await h.families.findMembership('outsider')).toMatchObject({
+      familyId: 'f1',
+      role: 'screen',
+    });
+    expect(await h.clientAccess.hasAccess('outsider', 'app')).toBe(true);
+    expect(h.notifier.calls).toEqual([]);
+  });
+
+  it('asking again for screen is idempotent', async () => {
+    const { setMember, h } = await setup();
+    await h.addScreen();
+
+    await setMember.execute('f1', 'tablet', 'screen');
+
+    expect((await h.families.findMembership('tablet'))?.role).toBe('screen');
+  });
+
+  it.each(['adult', 'child'] as const)(
+    'a screen never becomes %s: 409 SCREEN_ROLE_FIXED, nothing written',
+    async (role) => {
+      const { setMember, h } = await setup();
+      await h.addScreen();
+      const setRole = vi.spyOn(h.families, 'setRole');
+
+      const error = await setMember
+        .execute('f1', 'tablet', role)
+        .catch((e: unknown) => e);
+
+      expect(code(error)).toBe('SCREEN_ROLE_FIXED');
+      expect(setRole).not.toHaveBeenCalled();
+      expect((await h.families.findMembership('tablet'))?.role).toBe('screen');
+    },
+  );
+
+  it.each(['adult', 'child'] as const)(
+    'a member never becomes a screen (%s): 409 SCREEN_ROLE_FIXED, nothing written',
+    async (current) => {
+      const { setMember, h } = await setup();
+
+      const error = await setMember
+        .execute('f1', current, 'screen')
+        .catch((e: unknown) => e);
+
+      expect(code(error)).toBe('SCREEN_ROLE_FIXED');
+      expect((await h.families.findMembership(current))?.role).toBe(current);
+    },
+  );
+
+  it('the owner is still OWNER_IMMUTABLE when asked to be a screen', async () => {
+    const { setMember } = await setup();
+
+    const error = await setMember
+      .execute('f1', 'owner', 'screen')
+      .catch((e: unknown) => e);
+
+    expect(code(error)).toBe('OWNER_IMMUTABLE');
+  });
+
+  it('an administrator cannot be a screen: 409 ADMIN_CANNOT_BE_SCREEN, checked before any insert', async () => {
+    const { setMember, h } = await setup();
+    await h.users.save(
+      User.create({
+        id: 'boss',
+        email: 'boss@example.com',
+        name: 'Boss',
+        avatarKey: null,
+        isAdmin: true,
+        createdAt: new Date(),
+      }),
+    );
+    const addMember = vi.spyOn(h.families, 'addMember');
+
+    const error = await setMember
+      .execute('f1', 'boss', 'screen')
+      .catch((e: unknown) => e);
+    await setMember.execute('f1', 'boss', 'adult');
+
+    expect(code(error)).toBe('ADMIN_CANNOT_BE_SCREEN');
+    expect(addMember).toHaveBeenCalledTimes(1);
+    expect((await h.families.findMembership('boss'))?.role).toBe('adult');
+  });
+
+  it('when the UPDATE refuses because the member became a screen meanwhile, it says so (SCREEN_ROLE_FIXED), not MEMBERSHIP_CHANGED', async () => {
+    const { setMember, h } = await setup();
+    const read = vi.spyOn(h.families, 'findMembership');
+    read.mockResolvedValueOnce(await h.families.findMembership('adult'));
+    read.mockResolvedValueOnce({
+      familyId: 'f1',
+      userId: 'adult',
+      role: 'screen',
+    } as never);
+    vi.spyOn(h.families, 'setRole').mockResolvedValue(false);
+
+    const error = await setMember
+      .execute('f1', 'adult', 'child')
+      .catch((e: unknown) => e);
+
+    expect(code(error)).toBe('SCREEN_ROLE_FIXED');
+  });
+
+  it('removing a screen cuts it like any member, personal connection included', async () => {
+    const { removeMember, h } = await setup();
+    await h.addScreen();
+    await h.seedMine('tablet', 'REFRESH-TABLET');
+    await h.issueRefresh('tablet', 'app');
+
+    await removeMember.execute('f1', 'tablet');
+
+    expect(await h.families.findMembership('tablet')).toBeNull();
+    expect(await h.memberConnections.findByUser('tablet', 'google')).toBeNull();
+    expect(await h.refreshTokens.findAllForUser('tablet')).toEqual([]);
+    expect(h.notifier.calls.length).toBeGreaterThan(0);
   });
 });

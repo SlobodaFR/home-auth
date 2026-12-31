@@ -594,6 +594,23 @@ describe('ExchangeCodeUseCase', () => {
       expect(claims.familyRole).toBe('owner');
     });
 
+    it('gives familyRole screen to a screen: services give an unknown value the fewest rights', async () => {
+      const deps = createUseCase();
+      await seed(deps);
+      await deps.familyRepository.createWithOwner(
+        Family.create({ id: 'f1', name: 'Dupont' }),
+        'someone-else',
+      );
+      await deps.familyRepository.addMember('f1', 'user-1', 'screen');
+      await deps.familyRepository.attachClient('f1', 'budget');
+
+      const claims = JSON.parse((await exchange(deps)).accessToken) as {
+        familyRole: string;
+      };
+
+      expect(claims.familyRole).toBe('screen');
+    });
+
     it('lets a member of an attached family in without explicit grant', async () => {
       const deps = createUseCase();
       await seed(deps);

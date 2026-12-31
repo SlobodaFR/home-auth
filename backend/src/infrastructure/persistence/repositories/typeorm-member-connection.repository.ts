@@ -7,6 +7,7 @@ import {
 } from '../../../domain/connection/connection';
 import { MemberConnection } from '../../../domain/connection/member-connection';
 import { MemberConnectionRepository } from '../../../domain/connection/member-connection.repository';
+import { FamilyMemberOrmEntity } from '../entities/family-member.orm-entity';
 import { MemberConnectionOrmEntity } from '../entities/member-connection.orm-entity';
 import { isForeignKeyViolation } from './sqlite-errors';
 
@@ -36,7 +37,14 @@ export class TypeOrmMemberConnectionRepository extends MemberConnectionRepositor
 
   async replace(connection: MemberConnection): Promise<boolean> {
     try {
-      await this.repository.manager.transaction(async (manager) => {
+      return await this.repository.manager.transaction(async (manager) => {
+        // The role is read inside the transaction: a member turned screen (or gone) writes nothing.
+        const member = await manager.findOne(FamilyMemberOrmEntity, {
+          where: { userId: connection.userId },
+        });
+        if (!member || member.role === 'screen') {
+          return false;
+        }
         await manager.delete(MemberConnectionOrmEntity, {
           userId: connection.userId,
           provider: connection.provider,
@@ -49,8 +57,8 @@ export class TypeOrmMemberConnectionRepository extends MemberConnectionRepositor
           encryptedSecret: connection.encryptedSecret,
           createdAt: connection.createdAt,
         });
+        return true;
       });
-      return true;
     } catch (error: unknown) {
       // The member was removed meanwhile: rolled back, nothing is left.
       if (isForeignKeyViolation(error)) {

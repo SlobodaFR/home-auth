@@ -7,12 +7,16 @@ import {
 } from '@nestjs/common';
 import { ClientRepository } from '../../domain/client/client.repository';
 import { Family } from '../../domain/family/family';
-import { AssignableRole, FamilyRole } from '../../domain/family/family-role';
+import { AdminAddableRole, FamilyRole } from '../../domain/family/family-role';
 import { FamilyRepository } from '../../domain/family/family.repository';
 import { UserRepository } from '../../domain/user/user.repository';
 import { ConnectionDisposal } from '../connection/connection-disposal';
 import { AccessRevocation } from '../access/access-revocation';
-import { ownerImmutable, removeFamilyMember } from './member-removal';
+import {
+  ownerImmutable,
+  removeFamilyMember,
+  screenRoleFixed,
+} from './member-removal';
 
 export interface AdminFamilyView {
   id: string;
@@ -199,11 +203,21 @@ export class AddOrChangeFamilyMemberUseCase {
   async execute(
     familyId: string,
     userId: string,
-    role: AssignableRole,
+    role: AdminAddableRole,
   ): Promise<void> {
     await requireFamily(this.families, familyId);
-    if (!(await this.users.findById(userId))) {
+    const user = await this.users.findById(userId);
+    if (!user) {
       throw new NotFoundException(`User ${userId} not found`);
+    }
+    // An administrator's session, on a device everyone touches, would open the administration.
+    if (role === 'screen' && user.isAdmin) {
+      throw new ConflictException({
+        statusCode: 409,
+        error: 'Conflict',
+        code: 'ADMIN_CANNOT_BE_SCREEN',
+        message: 'Un administrateur ne peut pas être un écran.',
+      });
     }
     // INSERT first: the unique user id is what keeps two concurrent adds apart.
     const outcome = await this.families.addMember(familyId, userId, role);
@@ -229,7 +243,22 @@ export class AddOrChangeFamilyMemberUseCase {
     if (current.role === 'owner') {
       throw ownerImmutable();
     }
+    // A screen never gains or loses its role: asking for it again is a no-op, anything else is refused.
+    if (role === 'screen' || current.role === 'screen') {
+      if (role === 'screen' && current.role === 'screen') {
+        return;
+      }
+      throw screenRoleFixed();
+    }
     if (!(await this.families.setRole(familyId, userId, role))) {
+      // The UPDATE refused: find out why (the condition lives in the UPDATE, not in the read above).
+      const now = await this.families.findMembership(userId);
+      if (now?.familyId === familyId && now.role === 'owner') {
+        throw ownerImmutable();
+      }
+      if (now?.familyId === familyId && now.role === 'screen') {
+        throw screenRoleFixed();
+      }
       throw new ConflictException({
         statusCode: 409,
         error: 'Conflict',

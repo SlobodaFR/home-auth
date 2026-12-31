@@ -37,6 +37,12 @@ describe('familyErrorMessage', () => {
     ['MEMBERSHIP_CHANGED', 'a changé entre-temps'],
     ['ALREADY_IN_FAMILY', 'déjà partie d'],
     ['OWNER_IMMUTABLE', 'responsable'],
+    ['SCREEN_ROLE_FIXED', "Retire d'abord ce compte"],
+    ['ADMIN_CANNOT_BE_SCREEN', 'administrateur ne peut pas être un écran'],
+    [
+      'SCREEN_CANNOT_BE_ADMIN',
+      'écran de famille ne peut pas être administrateur',
+    ],
   ])('explains the %s conflict', (code, expected) => {
     expect(
       familyErrorMessage(new ApiError('English text', 409, code)),
@@ -203,5 +209,21 @@ describe('cookidoo wording', () => {
     expect(
       providerStatus([{ provider: 'google', status: 'connected' }], 'cookidoo'),
     ).toBe('disabled');
+  });
+});
+
+describe('the screen role', () => {
+  it('has its own label and comes last, after the children', () => {
+    const members = sortMembers(
+      [
+        { userId: 'tablet', role: 'screen' as const },
+        { userId: 'kid', role: 'child' as const },
+        { userId: 'boss', role: 'owner' as const },
+      ],
+      (id) => id,
+    );
+
+    expect(roleLabel('screen')).toBe('Écran');
+    expect(members.map((m) => m.userId)).toEqual(['boss', 'kid', 'tablet']);
   });
 });

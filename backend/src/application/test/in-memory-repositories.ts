@@ -28,7 +28,10 @@ import {
   ClientAttachment,
   FamilyRepository,
 } from '../../domain/family/family.repository';
-import { AssignableRole } from '../../domain/family/family-role';
+import {
+  AdminAddableRole,
+  AssignableRole,
+} from '../../domain/family/family-role';
 import {
   AvatarStorage,
   StoredAvatar,
@@ -560,7 +563,7 @@ export class InMemoryFamilyRepository extends FamilyRepository {
   async addMember(
     familyId: string,
     userId: string,
-    role: AssignableRole,
+    role: AdminAddableRole,
   ): Promise<'added' | 'taken' | 'missing'> {
     if (!this.families.has(familyId)) {
       return 'missing';
@@ -581,7 +584,8 @@ export class InMemoryFamilyRepository extends FamilyRepository {
       (member) =>
         member.familyId === familyId &&
         member.userId === userId &&
-        member.role !== 'owner',
+        member.role !== 'owner' &&
+        member.role !== 'screen',
     );
     if (index < 0) {
       return false;

@@ -1,3 +1,5 @@
+import { FamilyRole } from '../family/family-role';
+
 export interface AccessTokenPayload {
   sub: string;
   email: string;
@@ -6,7 +8,7 @@ export interface AccessTokenPayload {
   aud: string;
   /** Only for a user in a family attached to the audience client: both or neither. */
   familyId?: string;
-  familyRole?: 'owner' | 'adult' | 'child';
+  familyRole?: FamilyRole;
 }
 
 export interface AccessTokenClaims extends AccessTokenPayload {
