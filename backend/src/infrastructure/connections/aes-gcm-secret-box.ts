@@ -38,6 +38,7 @@ function open(key: Buffer, sealed: string, aad: string): string {
     'aes-256-gcm',
     key,
     raw.subarray(0, IV_BYTES),
+    { authTagLength: TAG_BYTES },
   );
   decipher.setAAD(Buffer.from(aad, 'utf8'));
   decipher.setAuthTag(raw.subarray(raw.length - TAG_BYTES));
